@@ -43,3 +43,5 @@ For a local build with Android SDK installed:
 ## Licensing
 
 This repository's original code is maintained separately from any upstream DSH Go or plugin code. Any future upstream integration must preserve the applicable license notices and comply with the upstream license. Third-party names, logos, and artwork will not be reused without permission.
+
+CI workflow uses explicit Android SDK packages to avoid the deprecated `tools` package.
