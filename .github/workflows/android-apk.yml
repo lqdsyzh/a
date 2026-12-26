@@ -32,36 +32,56 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Smoke test anonymous Kilo Free gateway and tool calling
+      - name: Smoke test anonymous Kilo chat and Agent round trip
         continue-on-error: true
         shell: bash
         run: |
-          chat_code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-chat.json -w '%{http_code}' -H 'Content-Type: application/json' -H 'Accept: application/json' --data '{"model":"kilo-auto/free","messages":[{"role":"user","content":"Reply with exactly HORIZON_OK."}],"max_tokens":128}' https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
-          echo "Anonymous Kilo chat HTTP status: $chat_code"
-          if [ "$chat_code" = "200" ]; then
-            python - <<'PY'
+          python - <<'PY'
           import json
-          with open("/tmp/kilo-chat.json", encoding="utf-8") as f:
-              data = json.load(f)
-          choice = data.get("choices", [{}])[0]
-          message = choice.get("message", {})
-          print("Chat choice:", json.dumps(choice, ensure_ascii=False)[:1800])
-          print("Chat content present:", bool(message.get("content")))
+          from urllib.request import Request, urlopen
+          from urllib.error import HTTPError
+          endpoint = "https://ai-gateway.kilo.ai/api/v1/chat/completions"
+          headers = {"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "HorizonAIWorkstation-CI/0.2.0", "X-KiloCode-Version": "HorizonAIWorkstation-CI/0.2.0"}
+          def post(payload):
+              req = Request(endpoint, data=json.dumps(payload).encode(), headers=headers, method="POST")
+              try:
+                  with urlopen(req, timeout=45) as response:
+                      return response.status, json.loads(response.read().decode("utf-8"))
+              except HTTPError as exc:
+                  body = exc.read().decode("utf-8", errors="replace")[:700]
+                  return exc.code, {"error": body}
+          try:
+              code, chat = post({"model": "kilo-auto/free", "messages": [{"role": "user", "content": "Reply with exactly HORIZON_OK."}], "max_tokens": 128})
+              message = chat.get("choices", [{}])[0].get("message", {})
+              content = message.get("content") or ""
+              print("Anonymous chat HTTP:", code, "| visible content present:", bool(content), "| preview:", content[:120])
+              if code != 200 or not content.strip():
+                  raise RuntimeError("anonymous text response was not returned")
+              tool = {"type": "function", "function": {"name": "agent_smoke", "description": "CI-only test tool", "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]}}}
+              code, agent = post({"model": "kilo-auto/free", "messages": [{"role": "system", "content": "You must call the provided function once."}, {"role": "user", "content": "Call agent_smoke with value agent_ok."}], "tools": [tool], "tool_choice": "required", "max_tokens": 128})
+              assistant = agent.get("choices", [{}])[0].get("message", {})
+              calls = assistant.get("tool_calls") or []
+              print("Anonymous tool-call HTTP:", code, "| tool call present:", bool(calls))
+              if code != 200 or not calls:
+                  raise RuntimeError("anonymous function calling was not returned")
+              first = calls[0]
+              fn = first.get("function", {})
+              print("Requested tool:", fn.get("name"), "| arguments:", fn.get("arguments", "")[:200])
+              assistant_for_history = {"role": "assistant", "tool_calls": calls}
+              if assistant.get("content") is not None:
+                  assistant_for_history["content"] = assistant["content"]
+              follow_messages = [
+                  {"role": "system", "content": "After receiving the tool result, reply with exactly AGENT_ROUNDTRIP_OK."},
+                  {"role": "user", "content": "Run the provided tool."},
+                  assistant_for_history,
+                  {"role": "tool", "tool_call_id": first.get("id"), "content": "Tool executed successfully: agent_ok"}
+              ]
+              code, final = post({"model": "kilo-auto/free", "messages": follow_messages, "max_tokens": 128})
+              final_content = final.get("choices", [{}])[0].get("message", {}).get("content") or ""
+              print("Agent follow-up HTTP:", code, "| visible response present:", bool(final_content), "| preview:", final_content[:160])
+          except Exception as exc:
+              print("KILO_ANONYMOUS_SMOKE_NOT_CONFIRMED:", repr(exc))
           PY
-          fi
-          agent_code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-agent.json -w '%{http_code}' -H 'Content-Type: application/json' -H 'Accept: application/json' --data '{"model":"kilo-auto/free","messages":[{"role":"system","content":"Call the tool exactly once."},{"role":"user","content":"Call agent_smoke with value agent_ok."}],"tools":[{"type":"function","function":{"name":"agent_smoke","description":"CI-only test function","parameters":{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}}}],"tool_choice":"required","max_tokens":128}' https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
-          echo "Anonymous Kilo tool-call HTTP status: $agent_code"
-          if [ "$agent_code" = "200" ]; then
-            python - <<'PY'
-          import json
-          with open("/tmp/kilo-agent.json", encoding="utf-8") as f:
-              data = json.load(f)
-          choice = data.get("choices", [{}])[0]
-          message = choice.get("message", {})
-          print("Agent choice:", json.dumps(choice, ensure_ascii=False)[:1800])
-          print("Tool calls present:", bool(message.get("tool_calls")))
-          PY
-          fi
       - name: Build debug and release APKs
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
       - name: Upload APK artifacts
