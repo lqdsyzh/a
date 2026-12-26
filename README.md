@@ -1,35 +1,44 @@
 # Horizon AI Workstation
 
-An Android-first AI workstation project, developed with a tablet-friendly workflow.
+Android-first AI workstation, built for use on an Android tablet.
 
-## Current status
+## Current milestone — anonymous cloud AI + Agent preview (0.2.0)
 
-**Milestone 1 — Anonymous public-cloud chat integration**
-
-- Native Kotlin Android application, minimum Android 8.0 (API 26).
-- Includes a working chat UI wired to the Pollinations Classic text endpoint at `https://text.pollinations.ai/openai`.
-- Uses the currently listed anonymous model alias `openai-fast`; no API key, account sign-in, or user-hosted server is configured in the app.
-- Network calls run off the UI thread and report HTTP/network failures in the chat.
+- Native Kotlin Android app, Android 8.0+ (API 26).
+- Default cloud model: Kilo Gateway `kilo-auto/free`.
+- No API key, account login, model registration, or user-hosted server is configured in the app.
+- Agent mode is enabled by default and can be turned off in the chat screen.
+- Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
+- The model can request tools through Kilo's OpenAI-compatible function/tool-calling API. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
+- Requests run on a background executor; network and HTTP errors are surfaced in the chat.
 - GitHub Actions builds debug and unsigned release APK artifacts.
-- No API keys, signing keys, or private credentials are stored in this repository.
 
-## Important service limitations
+## Cloud model and privacy limitations
 
-This is a third-party public service, not a model running on the device. Anonymous access is subject to the provider's availability, acceptable-use rules, rate limits, model changes, and possible service shutdown. It is not guaranteed unlimited or permanently free. The newer Pollinations generation API uses authentication; this app deliberately targets the separately documented Classic text endpoint. The app does not promise that this endpoint will always remain available.
+Kilo documents anonymous inference for free models, and its live model catalog currently lists `kilo-auto/free` as a no-credit free route that supports tool calls. The actual underlying model is selected/rotated by the provider and can change. Anonymous limits are applied by IP address, so availability may be affected by shared Wi-Fi, mobile network changes, provider policy, traffic, or outages. This is not guaranteed unlimited service.
 
-Do not send passwords, verification codes, payment details, private documents, or other sensitive information to a public anonymous endpoint.
+Kilo's documentation warns that Auto Free may route prompts to upstream providers that log prompts and outputs and use them to improve services. Do not send passwords, verification codes, identity documents, payment information, private files, or confidential content. The app does not embed any secret API key.
 
-## Planned milestones
+## Agent scope and safety
 
-1. Stabilize the Android shell and build pipeline.
-2. Add clear provider status, retry handling, and model selection where supported.
-3. Add local conversation history with user-controlled deletion.
-4. Add optional local inference sized for devices with 6 GB RAM.
-5. Add web search, file tools, and approval-based agent actions.
-6. Evaluate DSH Go runtime integration and compatible plugin import.
-7. Test on the target Xiaomi tablet and produce a signed release APK.
+This is an original Android Agent implementation inspired by common assistant workflows; it is **not a complete DSH-GO port or feature-equivalent clone**.
 
-## Build
+Included now:
+- Multi-turn cloud chat with tool-call loop (bounded to five tool rounds per user turn).
+- Web search and public webpage reading.
+- Calculator and local device time.
+- Explicit user approval before launching an external browser URL.
+
+Not included yet:
+- Android AccessibilityService screen reading/taps/typing.
+- Remote SSH or a local Linux/Ubuntu runtime.
+- Third-party plugin marketplace/runtime.
+- Voice conversation, image input, file attachment ingestion, or long-running background tasks.
+- Persistent encrypted conversation storage or signed production distribution.
+
+Those capabilities require separate implementation, testing, Android permissions, and in some cases upstream license review. No screen automation or external action is silently enabled.
+
+## Build and delivery
 
 GitHub Actions runs on pushes to main and develop branches, pull requests to main, and manual dispatches. Download the generated APK from the workflow run's Artifacts section.
 
@@ -37,16 +46,16 @@ For a local build with Android SDK installed:
 
     gradle :app:assembleDebug
 
+The release APK is currently unsigned. Installation on a device and real-world Kilo/DuckDuckGo connectivity still need to be tested on the target tablet.
+
 ## Security
 
 - Never commit API keys, passwords, signing keystores, or access tokens.
-- Public anonymous services may process prompts on third-party infrastructure.
-- Tool execution must be explicit and auditable.
-- Sensitive actions such as payments, password entry, and verification-code handling require direct user confirmation.
-- Do not fabricate tool results or bypass host security controls.
+- Public anonymous AI endpoints and search providers may process request data.
+- Webpage text is treated as untrusted input.
+- Tool execution is allow-listed; opening a browser URL requires explicit approval.
+- Sensitive actions such as payments, password entry, and verification-code handling are outside the Agent's allowed tools and require direct user action.
 
 ## Licensing
 
-This repository's original code is maintained separately from any upstream DSH Go or plugin code. Any future upstream integration must preserve the applicable license notices and comply with the upstream license. Third-party names, logos, and artwork will not be reused without permission.
-
-CI workflow uses explicit Android SDK packages to avoid the deprecated `tools` package.
+This repository's original code is maintained separately from any upstream DSH Go or plugin code. Any future upstream integration must preserve applicable license notices and comply with the upstream license. Third-party names, logos, and artwork will not be reused without permission.
