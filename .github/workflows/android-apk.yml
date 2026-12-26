@@ -32,23 +32,35 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Smoke test anonymous Kilo Free gateway
+      - name: Smoke test anonymous Kilo Free gateway and tool calling
         continue-on-error: true
         shell: bash
         run: |
-          code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-response.json -w '%{http_code}' -H 'Content-Type: application/json' -H 'Accept: application/json' --data '{"model":"kilo-auto/free","messages":[{"role":"user","content":"Reply with exactly HORIZON_OK."}],"max_tokens":24}' https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
-          echo "Anonymous Kilo HTTP status: $code"
-          if [ "$code" = "200" ]; then
+          chat_code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-chat.json -w '%{http_code}' -H 'Content-Type: application/json' -H 'Accept: application/json' --data '{"model":"kilo-auto/free","messages":[{"role":"user","content":"Reply with exactly HORIZON_OK."}],"max_tokens":128}' https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
+          echo "Anonymous Kilo chat HTTP status: $chat_code"
+          if [ "$chat_code" = "200" ]; then
             python - <<'PY'
           import json
-          with open('/tmp/kilo-response.json', encoding='utf-8') as f:
+          with open("/tmp/kilo-chat.json", encoding="utf-8") as f:
               data = json.load(f)
-          message = data.get('choices', [{}])[0].get('message', {})
-          print('Anonymous model response received:', str(message.get('content', ''))[:240])
+          choice = data.get("choices", [{}])[0]
+          message = choice.get("message", {})
+          print("Chat choice:", json.dumps(choice, ensure_ascii=False)[:1800])
+          print("Chat content present:", bool(message.get("content")))
           PY
-          else
-            echo "Kilo anonymous endpoint could not be verified in this CI run."
-            head -c 700 /tmp/kilo-response.json 2>/dev/null || true
+          fi
+          agent_code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-agent.json -w '%{http_code}' -H 'Content-Type: application/json' -H 'Accept: application/json' --data '{"model":"kilo-auto/free","messages":[{"role":"system","content":"Call the tool exactly once."},{"role":"user","content":"Call agent_smoke with value agent_ok."}],"tools":[{"type":"function","function":{"name":"agent_smoke","description":"CI-only test function","parameters":{"type":"object","properties":{"value":{"type":"string"}},"required":["value"]}}}],"tool_choice":"required","max_tokens":128}' https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
+          echo "Anonymous Kilo tool-call HTTP status: $agent_code"
+          if [ "$agent_code" = "200" ]; then
+            python - <<'PY'
+          import json
+          with open("/tmp/kilo-agent.json", encoding="utf-8") as f:
+              data = json.load(f)
+          choice = data.get("choices", [{}])[0]
+          message = choice.get("message", {})
+          print("Agent choice:", json.dumps(choice, ensure_ascii=False)[:1800])
+          print("Tool calls present:", bool(message.get("tool_calls")))
+          PY
           fi
       - name: Build debug and release APKs
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
