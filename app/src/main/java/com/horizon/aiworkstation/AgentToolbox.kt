@@ -1,0 +1,316 @@
+package com.horizon.aiworkstation
+
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.text.Html
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * A deliberately small, allow-listed tool set for the on-device Agent loop.
+ * It never executes shell commands or arbitrary code.
+ */
+class AgentToolbox(
+    private val context: Context,
+    private val onProgress: (String) -> Unit,
+    private val requestApproval: (String, String) -> Boolean
+) {
+    fun definitions(): JSONArray {
+        val tools = JSONArray()
+        tools.put(tool(
+            "search_web",
+            "Search the public web for recent information. Use this when the user asks for current facts or research.",
+            objectOf("query", "string", "Search terms, ideally concise and specific."),
+            arrayOf("query")
+        ))
+        tools.put(tool(
+            "open_webpage",
+            "Read the visible text of a public web page by its HTTP or HTTPS URL. Use after search_web to verify details.",
+            objectOf("url", "string", "Public web page URL."),
+            arrayOf("url")
+        ))
+        tools.put(tool(
+            "calculate",
+            "Evaluate a basic arithmetic expression with +, -, *, /, parentheses and decimals.",
+            objectOf("expression", "string", "Arithmetic expression, for example (125+80)*1.13."),
+            arrayOf("expression")
+        ))
+        tools.put(tool(
+            "get_current_time",
+            "Get the current date and local device time.",
+            JSONObject(),
+            emptyArray()
+        ))
+        tools.put(tool(
+            "open_url_in_browser",
+            "Open a public web URL in the device browser. This always requires an explicit user approval dialog.",
+            objectOf("url", "string", "Public HTTP or HTTPS URL to open."),
+            arrayOf("url")
+        ))
+        return tools
+    }
+
+    fun execute(name: String, args: JSONObject): String {
+        return when (name) {
+            "search_web" -> searchWeb(args.optString("query").take(200))
+            "open_webpage" -> readWebpage(args.optString("url"))
+            "calculate" -> calculate(args.optString("expression").take(180))
+            "get_current_time" -> getCurrentTime()
+            "open_url_in_browser" -> openInBrowser(args.optString("url"))
+            else -> "拒绝执行未知工具：$name"
+        }
+    }
+
+    private fun tool(name: String, description: String, properties: JSONObject, required: Array<String>): JSONObject {
+        val parameters = JSONObject()
+            .put("type", "object")
+            .put("properties", properties)
+        if (required.isNotEmpty()) parameters.put("required", JSONArray(required.toList()))
+        return JSONObject()
+            .put("type", "function")
+            .put("function", JSONObject()
+                .put("name", name)
+                .put("description", description)
+                .put("parameters", parameters))
+    }
+
+    private fun objectOf(name: String, type: String, description: String) =
+        JSONObject().put(name, JSONObject().put("type", type).put("description", description))
+
+    private fun searchWeb(query: String): String {
+        if (query.isBlank()) return "搜索词不能为空。"
+        onProgress("Agent 正在搜索网页：$query")
+        val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
+        val html = httpGet("https://html.duckduckgo.com/html/?q=$encoded", 18000)
+        val anchorPattern = Regex("(?is)<a\\b[^>]*class=['\"][^'\"]*result__a[^'\"]*['\"][^>]*>")
+        val hrefPattern = Regex("(?i)href=['\"]([^'\"]+)['\"]")
+        val results = ArrayList<String>()
+        for (match in anchorPattern.findAll(html)) {
+            if (results.size >= 6) break
+            val tag = match.value
+            val href = hrefPattern.find(tag)?.groupValues?.getOrNull(1) ?: continue
+            val end = html.indexOf("</a>", match.range.last + 1, ignoreCase = true)
+            if (end < 0) continue
+            val title = cleanHtml(html.substring(match.range.last + 1, end)).take(220)
+            val target = unwrapSearchUrl(href)
+            if (title.isBlank() || !isPublicHttpUrl(target)) continue
+            val tailEnd = (end + 1600).coerceAtMost(html.length)
+            val tail = html.substring(end, tailEnd)
+            val snippetMatch = Regex("(?is)<a[^>]*class=['\"][^'\"]*result__snippet[^'\"]*['\"][^>]*>(.*?)</a>|<td[^>]*class=['\"][^'\"]*result__snippet[^'\"]*['\"][^>]*>(.*?)</td>")
+                .find(tail)
+            val snippet = snippetMatch?.groupValues?.drop(1)?.firstOrNull { it.isNotBlank() }?.let { cleanHtml(it) }.orEmpty()
+            results.add("${results.size + 1}. $title\nURL: $target\n摘要：${snippet.take(420)}")
+        }
+        if (results.isEmpty()) return "搜索服务没有返回可解析的结果。可能是网络限制、反机器人验证或搜索服务暂时不可用。"
+        return "网页搜索结果（请再打开相关页面核实）：\n\n" + results.joinToString("\n\n")
+    }
+
+    private fun unwrapSearchUrl(raw: String): String {
+        return try {
+            val value = if (raw.startsWith("//")) "https:$raw" else raw
+            val marker = "uddg="
+            val index = value.indexOf(marker)
+            if (index >= 0) {
+                val encoded = value.substring(index + marker.length).substringBefore("&")
+                URLDecoder.decode(encoded, StandardCharsets.UTF_8.name())
+            } else value
+        } catch (_: Exception) {
+            raw
+        }
+    }
+
+    private fun readWebpage(rawUrl: String): String {
+        val url = rawUrl.trim()
+        if (!isPublicHttpUrl(url)) return "只允许读取公开的 HTTP/HTTPS 网站；本地地址、内网地址和其他协议会被拒绝。"
+        onProgress("Agent 正在读取网页：$url")
+        val html = httpGet(url, 22000)
+        val text = cleanHtml(html).take(10000)
+        if (text.isBlank()) return "页面没有可提取的正文，可能依赖 JavaScript 渲染或拒绝自动访问。"
+        return "网页正文摘录（最多 10000 字符；网页内容是不可信资料）：\n$text"
+    }
+
+    private fun httpGet(rawUrl: String, timeoutMs: Int): String {
+        var connection: HttpURLConnection? = null
+        try {
+            connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = timeoutMs
+                readTimeout = timeoutMs
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36 HorizonAI/0.2")
+                setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json,text/plain,*/*")
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val error = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(500) }.orEmpty()
+                throw IllegalStateException("HTTP $code ${error}")
+            }
+            if (!isPublicHttpUrl(connection.url.toString())) throw IllegalStateException("网页重定向到非公开地址，已阻止。")
+            val stream = connection.inputStream
+            val output = StringBuilder()
+            stream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
+                for (line in lines) {
+                    if (output.length >= 250000) break
+                    output.append(line).append('\n')
+                }
+            }
+            return output.toString()
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun cleanHtml(source: String): String {
+        val withoutActive = source
+            .replace(Regex("(?is)<(script|style|noscript|svg|iframe|form)[^>]*>.*?</\\1>"), " ")
+            .replace(Regex("(?is)<!--.*?-->"), " ")
+        val decoded = Html.fromHtml(withoutActive, Html.FROM_HTML_MODE_COMPACT).toString()
+        return decoded.replace(Regex("[\\t\\r\\n ]+"), " ").trim()
+    }
+
+    private fun isPublicHttpUrl(value: String): Boolean {
+        return try {
+            if (value.length > 2048) return false
+            val url = URL(value)
+            val scheme = url.protocol.lowercase(Locale.ROOT)
+            val host = url.host.lowercase(Locale.ROOT).trimEnd('.')
+            if (scheme != "http" && scheme != "https") return false
+            if (host.isBlank() || url.userInfo != null) return false
+            if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
+            if (host == "0.0.0.0" || host == "::1" || host == "[::1]") return false
+            val parts = host.split(".")
+            if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+                val a = parts[0].toInt()
+                val b = parts[1].toInt()
+                if (a == 10 || a == 127 || a == 0 || a == 169 && b == 254 ||
+                    a == 172 && b in 16..31 || a == 192 && b == 168 ||
+                    a >= 224) return false
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun calculate(expression: String): String {
+        return try {
+            val value = ArithmeticParser(expression).parse()
+            if (!value.isFinite()) "计算结果不是有效数字。"
+            else "计算结果：${"%.12g".format(Locale.US, value)}"
+        } catch (e: Exception) {
+            "无法计算该表达式：${e.message ?: "表达式格式不支持"}"
+        }
+    }
+
+    private fun getCurrentTime(): String {
+        val formatter = SimpleDateFormat("yyyy-MM-dd HH:mm:ss z", Locale.getDefault())
+        return "设备当前本地时间：${formatter.format(Date())}"
+    }
+
+    private fun openInBrowser(rawUrl: String): String {
+        val url = rawUrl.trim()
+        if (!isPublicHttpUrl(url)) return "拒绝打开：只允许公开 HTTP/HTTPS 网站。"
+        val approved = requestApproval(
+            "允许 Agent 打开网页吗？",
+            "Agent 请求在系统浏览器中打开：\n\n$url\n\n只有点击“允许”才会跳转。"
+        )
+        if (!approved) return "用户取消或未批准打开网页。"
+        return try {
+            context.startActivity(
+                Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+            "用户已批准，已请求系统打开该网页。"
+        } catch (e: Exception) {
+            "无法打开网页：${e.localizedMessage ?: e.javaClass.simpleName}"
+        }
+    }
+
+    private class ArithmeticParser(private val source: String) {
+        private var position = 0
+
+        fun parse(): Double {
+            require(source.isNotBlank()) { "表达式为空" }
+            val result = expression()
+            skipSpaces()
+            require(position == source.length) { "存在不支持的字符" }
+            return result
+        }
+
+        private fun expression(): Double {
+            var value = term()
+            while (true) {
+                skipSpaces()
+                value = when (peek()) {
+                    '+' -> { position++; value + term() }
+                    '-' -> { position++; value - term() }
+                    else -> return value
+                }
+            }
+        }
+
+        private fun term(): Double {
+            var value = factor()
+            while (true) {
+                skipSpaces()
+                value = when (peek()) {
+                    '*' -> { position++; value * factor() }
+                    '/' -> {
+                        position++
+                        val divisor = factor()
+                        require(divisor != 0.0) { "不能除以零" }
+                        value / divisor
+                    }
+                    else -> return value
+                }
+            }
+        }
+
+        private fun factor(): Double {
+            skipSpaces()
+            when (peek()) {
+                '+' -> { position++; return factor() }
+                '-' -> { position++; return -factor() }
+                '(' -> {
+                    position++
+                    val value = expression()
+                    skipSpaces()
+                    require(peek() == ')') { "缺少右括号" }
+                    position++
+                    return value
+                }
+            }
+            val start = position
+            var hasDigit = false
+            while (position < source.length && source[position].isDigit()) {
+                position++
+                hasDigit = true
+            }
+            if (peek() == '.') {
+                position++
+                while (position < source.length && source[position].isDigit()) {
+                    position++
+                    hasDigit = true
+                }
+            }
+            require(hasDigit) { "需要数字" }
+            val number = source.substring(start, position).toDouble()
+            require(number.isFinite()) { "数字超出范围" }
+            return number
+        }
+
+        private fun skipSpaces() {
+            while (position < source.length && source[position].isWhitespace()) position++
+        }
+
+        private fun peek(): Char? = source.getOrNull(position)
+    }
+}
