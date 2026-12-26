@@ -32,6 +32,28 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Smoke test anonymous Kilo Free gateway
+        continue-on-error: true
+        shell: bash
+        run: |
+          code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-response.json -w '%{http_code}' \\
+            -H 'Content-Type: application/json' \\
+            -H 'Accept: application/json' \\
+            --data '{"model":"kilo-auto/free","messages":[{"role":"user","content":"Reply with exactly HORIZON_OK."}],"max_tokens":24}' \\
+            https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
+          echo "Anonymous Kilo HTTP status: $code"
+          if [ "$code" = "200" ]; then
+            python - <<'PY'
+          import json
+          with open('/tmp/kilo-response.json', encoding='utf-8') as f:
+              data = json.load(f)
+          message = data.get('choices', [{}])[0].get('message', {})
+          print('Anonymous model response received:', str(message.get('content', ''))[:240])
+          PY
+          else
+            echo "Kilo anonymous endpoint could not be verified in this CI run."
+            head -c 700 /tmp/kilo-response.json 2>/dev/null || true
+          fi
       - name: Build debug and release APKs
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
       - name: Upload APK artifacts
