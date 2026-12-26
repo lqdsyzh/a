@@ -154,8 +154,8 @@ class MainActivity : Activity() {
         val maxToolRounds = if (agentEnabled) 5 else 0
         for (round in 0..maxToolRounds) {
             val response = requestKiloCompletion()
-            if (!response.first) return Pair(false, response.second)
-            val assistantMessage = response.second
+            if (!response.success) return Pair(false, response.error)
+            val assistantMessage = response.message ?: return Pair(false, "云端没有返回有效消息。")
             val toolCalls = assistantMessage.optJSONArray("tool_calls")
             if (toolCalls == null || toolCalls.length() == 0) {
                 val answer = assistantMessage.optString("content").trim()
@@ -190,7 +190,9 @@ class MainActivity : Activity() {
         return Pair(true, "任务已完成。")
     }
 
-    private fun requestKiloCompletion(): Pair<Boolean, JSONObject> {
+    private data class CompletionResult(val success: Boolean, val message: JSONObject? = null, val error: String = "")
+
+    private fun requestKiloCompletion(): CompletionResult {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL("https://ai-gateway.kilo.ai/api/v1/chat/completions").openConnection() as HttpURLConnection).apply {
@@ -230,17 +232,17 @@ class MainActivity : Activity() {
                     400 -> "请求格式或当前模型能力不兼容。"
                     else -> "网关暂时返回错误。"
                 }
-                Pair(false, "$hint（HTTP $code）：$detail")
+                CompletionResult(false, error = "$hint（HTTP $code）：$detail")
             } else {
                 val json = JSONObject(body)
                 val choice = json.optJSONArray("choices")?.optJSONObject(0)
-                    ?: return Pair(false, "云端返回内容格式不正确。")
+                    ?: return CompletionResult(false, error = "云端返回内容格式不正确。")
                 val message = choice.optJSONObject("message")
-                    ?: return Pair(false, "云端没有返回 assistant 消息。")
-                Pair(true, message)
+                    ?: return CompletionResult(false, error = "云端没有返回 assistant 消息。")
+                CompletionResult(true, message = message)
             }
         } catch (e: Exception) {
-            Pair(false, e.localizedMessage ?: e.javaClass.simpleName)
+            CompletionResult(false, error = e.localizedMessage ?: e.javaClass.simpleName)
         } finally {
             connection?.disconnect()
         }
