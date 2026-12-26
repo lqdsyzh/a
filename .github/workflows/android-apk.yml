@@ -36,11 +36,7 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-response.json -w '%{http_code}' \\
-            -H 'Content-Type: application/json' \\
-            -H 'Accept: application/json' \\
-            --data '{"model":"kilo-auto/free","messages":[{"role":"user","content":"Reply with exactly HORIZON_OK."}],"max_tokens":24}' \\
-            https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
+          code="$(curl --silent --show-error --max-time 45 -o /tmp/kilo-response.json -w '%{http_code}' -H 'Content-Type: application/json' -H 'Accept: application/json' --data '{"model":"kilo-auto/free","messages":[{"role":"user","content":"Reply with exactly HORIZON_OK."}],"max_tokens":24}' https://ai-gateway.kilo.ai/api/v1/chat/completions || true)"
           echo "Anonymous Kilo HTTP status: $code"
           if [ "$code" = "200" ]; then
             python - <<'PY'
