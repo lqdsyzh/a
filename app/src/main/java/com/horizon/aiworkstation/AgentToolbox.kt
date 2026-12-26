@@ -186,9 +186,9 @@ class AgentToolbox(
             if (scheme != "http" && scheme != "https") return false
             if (host.isBlank() || url.userInfo != null) return false
             if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
-            if (host == "0.0.0.0" || host == "::1" || host == "[::1]") return false
+            if (host == "0.0.0.0" || host.contains(":")) return false
             val parts = host.split(".")
-            if (parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }) {
+            if (parts.size == 4 && parts.all { it.toIntOrNull()?.let { value -> value in 0..255 } == true }) {
                 val a = parts[0].toInt()
                 val b = parts[1].toInt()
                 if (a == 10 || a == 127 || a == 0 || a == 169 && b == 254 ||
