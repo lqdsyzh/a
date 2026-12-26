@@ -162,9 +162,12 @@ class MainActivity : Activity() {
                 return Pair(true, answer.ifBlank { "模型没有返回文字内容，请重试。" })
             }
 
-            messages.put(assistantMessage)
             if (!agentEnabled) return Pair(true, assistantMessage.optString("content").ifBlank { "当前模型尝试调用工具，但 Agent 模式已关闭。" })
             if (round == maxToolRounds) return Pair(true, "我已达到本次 Agent 的工具调用上限。请把任务拆成更小的步骤后继续。")
+            messages.put(JSONObject()
+                .put("role", "assistant")
+                .put("content", if (assistantMessage.isNull("content")) JSONObject.NULL else assistantMessage.opt("content"))
+                .put("tool_calls", toolCalls))
 
             for (index in 0 until toolCalls.length()) {
                 val call = toolCalls.optJSONObject(index) ?: continue
