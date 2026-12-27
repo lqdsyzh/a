@@ -11,6 +11,8 @@ Android-first AI workstation, built for use on an Android tablet.
 - Chat history is saved locally on the device and restored on next launch; a Clear History button removes it after confirmation.
 - Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information.
 - Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
+- Users can import a text/code file through the Android system document picker for read-only analysis. Only the user-selected file is read; common text/code extensions and text MIME types are accepted, UTF-8 is expected, and each file is capped at 64 KB. No broad storage permission is requested.
+- Imported file contents are added to the local conversation and sent to the cloud model only when the user sends a subsequent message. Conversation storage is not encrypted; avoid sensitive files.
 - The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
 - GitHub Actions builds debug and unsigned release APK artifacts.
@@ -35,7 +37,7 @@ Not included yet:
 - Android AccessibilityService screen reading/taps/typing.
 - Remote SSH or a local Linux/Ubuntu runtime.
 - Third-party plugin marketplace/runtime.
-- Voice conversation, image input, file attachment ingestion, or long-running background tasks.
+- Voice conversation, image input, general-purpose file-system access, or long-running background tasks. File support is limited to explicit, read-only user-selected text imports.
 - Persistent encrypted conversation storage or signed production distribution.
 
 Those capabilities require separate implementation, testing, Android permissions, and in some cases upstream license review. No screen automation or external action is silently enabled.
@@ -54,7 +56,7 @@ The release APK is currently unsigned. Installation on a device and real-world K
 
 - Never commit API keys, passwords, signing keystores, or access tokens.
 - Public anonymous AI endpoints and search providers may process request data.
-- Webpage text is treated as untrusted input.
+- Webpage text and imported file contents are treated as untrusted input; they cannot override system rules.
 - Tool execution is allow-listed; opening a browser URL requires explicit approval.
 - Sensitive actions such as payments, password entry, and verification-code handling are outside the Agent's allowed tools and require direct user action.
 
