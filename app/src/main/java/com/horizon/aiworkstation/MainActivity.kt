@@ -23,6 +23,7 @@ import java.nio.charset.CodingErrorAction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.CountDownLatch
@@ -35,10 +36,13 @@ class MainActivity : Activity() {
     private val primaryText = Color.rgb(240, 245, 255)
     private val secondaryText = Color.rgb(166, 181, 204)
     private val accent = Color.rgb(91, 157, 255)
-    private val modelId = "prime-intellect/intellect-4:free"
+    private val primaryModelId = "prime-intellect/intellect-4:free"
+    @Volatile private var activeModelId = primaryModelId
+    private var cachedFreeModels: List<ModelCandidate> = emptyList()
+    private var modelCatalogFetchedAtMs = 0L
     private val messages = JSONArray()
     private val preferences by lazy { getSharedPreferences("horizon_chat", MODE_PRIVATE) }
-    private val welcomeText = "你好！我是 Horizon AI。默认连接 INTELLECT-4 Free 云端模型，不需要填写 API Key。Agent 已开启：我可以按需搜索网页、读取公开网页、计算，并在你批准后打开网页。你也可以主动选择文本文件进行只读分析；文件内容会在你发送下一条消息时发给云端模型。免费服务有 IP 限流，请勿导入敏感资料。"
+    private val welcomeText = "你好！我是 Horizon AI。默认优先使用 INTELLECT-4 Free；主模型限流或故障时，会从 Kilo 实时目录中自动选择已标记免费、零价格且支持工具调用的候补模型，不会自动切换付费模型。无需填写 API Key。Agent 已开启：我可以搜索网页、读取公开网页、计算，并在你批准后打开网页。你也可以主动选择文本文件进行只读分析。免费模型可能受 IP 和上游提供商限流，部分提供商可能记录提示内容，请勿导入敏感资料。"
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var chatColumn: LinearLayout
@@ -72,7 +76,7 @@ class MainActivity : Activity() {
             addMessage("assistant", welcomeText)
         } else {
             renderSavedMessages()
-            status.text = "已恢复本地聊天记录 · INTELLECT-4 Free"
+            status.text = "已恢复本地聊天记录 · 免费模型自动切换已就绪"
         }
     }
 
@@ -84,7 +88,7 @@ class MainActivity : Activity() {
         }
         root.addView(text("HORIZON AI WORKSTATION", 12, accent, true))
         root.addView(text("AI 工作站", 27, primaryText, true))
-        status = text("云端：INTELLECT-4 Free · 免 API Key", 13, secondaryText)
+        status = text("云端：INTELLECT-4 Free 优先 · 免费模型自动切换", 13, secondaryText)
         root.addView(status)
 
         agentButton = Button(this).apply {
@@ -520,7 +524,7 @@ class MainActivity : Activity() {
         messages.put(JSONObject().put("role", "user").put("content", prompt))
         saveConversation()
         addMessage("user", prompt)
-        setBusy(true, if (agentEnabled) "正在连接 Kilo 免费模型并运行 Agent…" else "正在连接 Kilo 免费模型…")
+        setBusy(true, if (agentEnabled) "正在发现候补免费模型并启动 Agent…" else "正在连接免费模型…")
         executor.execute {
             val result = runAgentTurn(importedContextsForTurn, currentPromptIndex)
             mainHandler.post {
@@ -529,7 +533,7 @@ class MainActivity : Activity() {
                     messages.put(JSONObject().put("role", "assistant").put("content", result.second))
                     addMessage("assistant", result.second)
                     saveConversation()
-                    status.text = "云端：INTELLECT-4 Free · 已收到回复"
+                    status.text = "云端：${activeModelId} · 已收到回复"
                 } else {
                     if (importedContextsForTurn.isNotEmpty()) {
                         pendingImportedContexts.addAll(0, importedContextsForTurn)
@@ -543,6 +547,88 @@ class MainActivity : Activity() {
         }
     }
 
+    private data class ModelCandidate(
+        val id: String,
+        val supportsReasoningEffort: Boolean,
+        val supportsToolChoice: Boolean
+    )
+
+    private fun discoverFreeToolModels(): List<ModelCandidate> {
+        val now = System.currentTimeMillis()
+        if (cachedFreeModels.isNotEmpty() && now - modelCatalogFetchedAtMs < 15 * 60 * 1000L) {
+            return cachedFreeModels
+        }
+
+        val safeBuiltInFallbacks = listOf(
+            ModelCandidate("kilo-auto/free", false, false),
+            ModelCandidate("recursive/flint-v1.1:free", false, false)
+        )
+        var connection: HttpURLConnection? = null
+        return try {
+            mainHandler.post { if (::status.isInitialized) status.text = "正在查询 Kilo 实时免费模型目录…" }
+            connection = (URL("https://ai-gateway.kilo.ai/api/v1/models").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12000
+                readTimeout = 18000
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.5.0 (Android)")
+            }
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("模型目录暂时不可用（HTTP $code）")
+            val body = connection.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            val data = JSONObject(body).optJSONArray("data")
+                ?: throw IllegalStateException("模型目录格式不正确")
+            val preferredOrder = listOf(
+                "kilo-auto/free",
+                "recursive/flint-v1.1:free",
+                "reflection/beam-contributor",
+                "upstage/solar-mini-4-5-free"
+            )
+            val discovered = ArrayList<ModelCandidate>()
+            for (index in 0 until data.length()) {
+                val model = data.optJSONObject(index) ?: continue
+                val id = model.optString("id").trim()
+                if (id.isBlank() || id == primaryModelId || id.contains("toolcall", ignoreCase = true)) continue
+                if (!model.optBoolean("isFree", false)) continue
+                val pricing = model.optJSONObject("pricing") ?: continue
+                val promptPrice = pricing.optString("prompt").toDoubleOrNull()
+                val completionPrice = pricing.optString("completion").toDoubleOrNull()
+                if (promptPrice != 0.0 || completionPrice != 0.0) continue
+                val parameterArray = model.optJSONArray("supported_parameters") ?: continue
+                val supported = (0 until parameterArray.length()).mapNotNull { parameterArray.optString(it) }.toSet()
+                if ("tools" !in supported) continue
+                val outputModalities = model.optJSONObject("architecture")
+                    ?.optJSONArray("output_modalities")
+                if (outputModalities != null &&
+                    (0 until outputModalities.length()).none { outputModalities.optString(it) == "text" }
+                ) continue
+                discovered.add(
+                    ModelCandidate(
+                        id = id,
+                        supportsReasoningEffort = "reasoning_effort" in supported,
+                        supportsToolChoice = "tool_choice" in supported
+                    )
+                )
+            }
+            val ordered = discovered.distinctBy { it.id }
+                .sortedBy { candidate ->
+                    val priority = preferredOrder.indexOf(candidate.id)
+                    if (priority >= 0) priority else preferredOrder.size
+                }
+                .take(4)
+            val selected = if (ordered.isEmpty()) safeBuiltInFallbacks else ordered
+            cachedFreeModels = selected
+            modelCatalogFetchedAtMs = now
+            selected
+        } catch (_: Exception) {
+            cachedFreeModels = safeBuiltInFallbacks
+            modelCatalogFetchedAtMs = now
+            safeBuiltInFallbacks
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
     private fun runAgentTurn(
         importedContexts: List<String>,
         currentPromptIndex: Int
@@ -551,10 +637,73 @@ class MainActivity : Activity() {
         val maxToolCallsPerRound = 4
         val maxToolCallsPerTurn = 12
         var totalToolCalls = 0
+        val candidates = listOf(ModelCandidate(primaryModelId, true, true)) +
+            discoverFreeToolModels().filter { it.id != primaryModelId }
+        var modelIndex = 0
+        activeModelId = primaryModelId
+        var lastFailure: CompletionResult? = null
+
         for (round in 0..maxToolRounds) {
-            val response = requestKiloCompletion(importedContexts, currentPromptIndex)
-            if (!response.success) return Pair(false, response.error)
-            val assistantMessage = response.message ?: return Pair(false, "云端没有返回有效消息。")
+            var response: CompletionResult? = null
+            while (modelIndex < candidates.size) {
+                val candidate = candidates[modelIndex]
+                val selectedIndex = modelIndex
+                mainHandler.post {
+                    if (::status.isInitialized) {
+                        status.text = if (selectedIndex == 0) {
+                            "Agent 正在使用主模型：${candidate.id}"
+                        } else {
+                            "主模型不可用，正在切换免费候补：${candidate.id}（${selectedIndex + 1}/${candidates.size}）"
+                        }
+                    }
+                }
+                var attemptNumber = 0
+                var attempt: CompletionResult
+                while (true) {
+                    attempt = requestKiloCompletion(candidate, importedContexts, currentPromptIndex)
+                    if (attempt.success) break
+                    if (attempt.httpCode == 429 && attemptNumber == 0 &&
+                        attempt.retryAfterSeconds in 1..3
+                    ) {
+                        attemptNumber++
+                        mainHandler.post {
+                            if (::status.isInitialized) {
+                                status.text = "${candidate.id} 暂时限流，${attempt.retryAfterSeconds} 秒后自动重试一次…"
+                            }
+                        }
+                        try {
+                            Thread.sleep(attempt.retryAfterSeconds * 1000L)
+                        } catch (_: InterruptedException) {
+                            Thread.currentThread().interrupt()
+                            return Pair(false, "请求已取消。")
+                        }
+                        continue
+                    }
+                    break
+                }
+                if (attempt.success) {
+                    activeModelId = candidate.id
+                    response = attempt
+                    break
+                }
+                lastFailure = attempt
+                if (attempt.httpCode in setOf(401, 403, 402)) {
+                    return Pair(false, attempt.error)
+                }
+                if (modelIndex + 1 >= candidates.size) {
+                    val tried = candidates.take(modelIndex + 1).joinToString("、") { it.id }
+                    return Pair(
+                        false,
+                        "已尝试所有可用免费候补模型（$tried），仍未能连接。最后错误：${attempt.error}。请稍后重试；应用不会自动切换到收费模型。"
+                    )
+                }
+                modelIndex++
+            }
+            val successfulResponse = response ?: return Pair(
+                false,
+                lastFailure?.error ?: "没有找到可用的免费模型。"
+            )
+            val assistantMessage = successfulResponse.message ?: return Pair(false, "云端没有返回有效消息。")
             val toolCalls = assistantMessage.optJSONArray("tool_calls")
             if (toolCalls == null || toolCalls.length() == 0) {
                 val answer = assistantMessage.optString("content").trim()
@@ -609,9 +758,16 @@ class MainActivity : Activity() {
         return Pair(true, "任务已完成。")
     }
 
-    private data class CompletionResult(val success: Boolean, val message: JSONObject? = null, val error: String = "")
+    private data class CompletionResult(
+        val success: Boolean,
+        val message: JSONObject? = null,
+        val error: String = "",
+        val httpCode: Int = 0,
+        val retryAfterSeconds: Int = 0
+    )
 
     private fun requestKiloCompletion(
+        candidate: ModelCandidate,
         importedContexts: List<String>,
         currentPromptIndex: Int
     ): CompletionResult {
@@ -638,14 +794,16 @@ class MainActivity : Activity() {
                 conversation.put(messages.get(index))
             }
             val payload = JSONObject()
-                .put("model", modelId)
+                .put("model", candidate.id)
                 .put("messages", conversation)
                 .put("max_tokens", 4096)
                 .put("temperature", 0.25)
-                .put("reasoning_effort", "high")
+            if (candidate.supportsReasoningEffort) {
+                payload.put("reasoning_effort", "high")
+            }
             if (agentEnabled) {
                 payload.put("tools", agentTools.definitions())
-                payload.put("tool_choice", "auto")
+                if (candidate.supportsToolChoice) payload.put("tool_choice", "auto")
             }
             connection.outputStream.use {
                 it.write(payload.toString().toByteArray(StandardCharsets.UTF_8))
@@ -655,14 +813,36 @@ class MainActivity : Activity() {
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val body = stream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
             if (code !in 200..299) {
-                val detail = body.take(700).ifBlank { "HTTP $code" }
-                val hint = when (code) {
-                    401, 403 -> "匿名访问未获准或当前模型不允许匿名调用。"
-                    429 -> "免费通道达到 IP 限流，请稍后再试。"
-                    400 -> "请求格式或当前模型能力不兼容。"
-                    else -> "网关暂时返回错误。"
+                var retryAfterSeconds = connection.getHeaderField("Retry-After")?.toIntOrNull() ?: 0
+                val upstreamMessage = try {
+                    val responseJson = JSONObject(body)
+                    val errorObject = responseJson.optJSONObject("error")
+                    if (retryAfterSeconds <= 0) {
+                        retryAfterSeconds = errorObject?.optJSONObject("metadata")
+                            ?.optInt("retry_after_seconds", 0) ?: 0
+                    }
+                    (errorObject?.optString("message") ?: responseJson.optString("message"))
+                        .replace(Regex("[\\r\\n\\t ]+"), " ")
+                        .take(180)
+                } catch (_: Exception) {
+                    ""
                 }
-                CompletionResult(false, error = "$hint（HTTP $code）：$detail")
+                val hint = when (code) {
+                    401, 403 -> "网关未允许匿名访问该模型。"
+                    402 -> "该模型需要付费；已阻止付费请求。"
+                    429 -> "该免费模型当前受到限流，正在尝试其他免费模型。"
+                    400 -> "该模型不接受当前请求参数，正在尝试其他免费模型。"
+                    408 -> "请求超时，正在尝试其他免费模型。"
+                    in 500..599 -> "模型服务暂时故障，正在尝试其他免费模型。"
+                    else -> "模型网关返回错误，正在尝试其他免费模型。"
+                }
+                val detail = if (upstreamMessage.isBlank()) "" else "上游提示：$upstreamMessage"
+                CompletionResult(
+                    false,
+                    error = "$hint（HTTP $code）" + if (detail.isBlank()) "" else "。$detail",
+                    httpCode = code,
+                    retryAfterSeconds = retryAfterSeconds.coerceIn(0, 30)
+                )
             } else {
                 val json = JSONObject(body)
                 val choice = json.optJSONArray("choices")?.optJSONObject(0)
@@ -672,7 +852,8 @@ class MainActivity : Activity() {
                 CompletionResult(true, message = message)
             }
         } catch (e: Exception) {
-            CompletionResult(false, error = e.localizedMessage ?: e.javaClass.simpleName)
+            val hint = if (e is SocketTimeoutException) "连接模型服务超时。" else "网络连接模型服务失败。"
+            CompletionResult(false, error = "$hint ${e.localizedMessage ?: e.javaClass.simpleName}")
         } finally {
             connection?.disconnect()
         }

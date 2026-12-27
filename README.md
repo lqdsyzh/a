@@ -2,10 +2,12 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — reasoning-first autonomous Agent (0.4.3)
+## Current milestone — multi-model autonomous Agent (0.5.0)
 
 - Native Kotlin Android app, Android 8.0+ (API 26).
-- Default cloud model: Kilo Gateway `prime-intellect/intellect-4:free`, a free model currently listed by Kilo with tool-calling and high reasoning-effort support.
+- Primary cloud model: Kilo Gateway `prime-intellect/intellect-4:free`.
+- On model failure, the app reads Kilo's public model catalog and discovers up to four additional models marked free, with zero prompt/completion pricing and text tool-call support. Preferred fallback routes include Kilo Auto Free and other currently listed free tool-capable models. If catalog discovery fails, a small built-in free fallback list is used.
+- Failover handles upstream rate limits, unsupported request parameters, service errors, and network timeouts. The selected model is shown in the status line. The app never falls back to paid models; HTTP 402 is treated as a hard stop.
 - No API key, account login, model registration, or user-hosted server is configured in the app.
 - Agent mode is enabled by default and can be turned off in the chat screen.
 - Chat history is saved locally on the device and restored on next launch; a Clear History button removes it after confirmation.
@@ -19,7 +21,7 @@ Android-first AI workstation, built for use on an Android tablet.
 
 ## Cloud model and privacy limitations
 
-Kilo documents anonymous inference for free models. Its live model catalog currently lists `prime-intellect/intellect-4:free` as a free model supporting tools and reasoning effort. This is a stronger agent-oriented choice than the previous random `kilo-auto/free` route, but model availability and free access can change. Anonymous limits are applied by IP address, so availability may be affected by shared Wi-Fi, mobile network changes, provider policy, traffic, or outages. This is not guaranteed unlimited service.
+Kilo documents anonymous inference for free models and provides a public model catalog. The app checks the catalog for candidates marked free, with zero prompt/completion prices and support for tool calling. Availability and free access can change. Anonymous limits are applied by IP address, and upstream providers may apply additional limits; if every free route is blocked, the request will still fail. This is not guaranteed unlimited service.
 
 Kilo's live catalog marks the selected free model as potentially using prompts for provider improvement. Treat all prompts as potentially visible to the upstream model provider. Do not send passwords, verification codes, identity documents, payment information, private files, or confidential content. The app does not embed any secret API key.
 
@@ -28,7 +30,7 @@ Kilo's live catalog marks the selected free model as potentially using prompts f
 This is an original Android Agent implementation inspired by common assistant workflows; it is **not a complete DSH-GO port or feature-equivalent clone**.
 
 Included now:
-- Multi-turn cloud chat with tool-call loop (bounded to eight tool rounds, four tool requests per round, and twelve tool executions per user turn; malformed tool arguments are rejected).
+- Multi-turn cloud chat with tool-call loop and automatic free-model failover (bounded to eight tool rounds, four tool requests per round, and twelve tool executions per user turn; malformed tool arguments are rejected).
 - Web search and public webpage reading.
 - Calculator and local device time.
 - Explicit user approval before launching an external browser URL.
