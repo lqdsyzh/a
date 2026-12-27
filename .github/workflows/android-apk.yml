@@ -51,14 +51,14 @@ jobs:
                   body = exc.read().decode("utf-8", errors="replace")[:700]
                   return exc.code, {"error": body}
           try:
-              code, chat = post({"model": "kilo-auto/free", "messages": [{"role": "user", "content": "Reply with exactly HORIZON_OK."}], "max_tokens": 128})
+              code, chat = post({"model": "prime-intellect/intellect-4:free", "messages": [{"role": "user", "content": "Reply with exactly HORIZON_OK."}], "max_tokens": 128, "reasoning_effort": "high"})
               message = chat.get("choices", [{}])[0].get("message", {})
               content = message.get("content") or ""
               print("Anonymous chat HTTP:", code, "| visible content present:", bool(content), "| preview:", content[:120])
               if code != 200 or not content.strip():
                   raise RuntimeError("anonymous text response was not returned")
               tool = {"type": "function", "function": {"name": "agent_smoke", "description": "CI-only test tool", "parameters": {"type": "object", "properties": {"value": {"type": "string"}}, "required": ["value"]}}}
-              code, agent = post({"model": "kilo-auto/free", "messages": [{"role": "system", "content": "You must call the provided function once."}, {"role": "user", "content": "Call agent_smoke with value agent_ok."}], "tools": [tool], "tool_choice": "required", "max_tokens": 128})
+              code, agent = post({"model": "prime-intellect/intellect-4:free", "messages": [{"role": "system", "content": "You must call the provided function once."}, {"role": "user", "content": "Call agent_smoke with value agent_ok."}], "tools": [tool], "tool_choice": "required", "max_tokens": 128, "reasoning_effort": "high"})
               assistant = agent.get("choices", [{}])[0].get("message", {})
               calls = assistant.get("tool_calls") or []
               print("Anonymous tool-call HTTP:", code, "| tool call present:", bool(calls))
@@ -76,7 +76,7 @@ jobs:
                   assistant_for_history,
                   {"role": "tool", "tool_call_id": first.get("id"), "content": "Tool executed successfully: agent_ok"}
               ]
-              code, final = post({"model": "kilo-auto/free", "messages": follow_messages, "max_tokens": 128})
+              code, final = post({"model": "prime-intellect/intellect-4:free", "messages": follow_messages, "max_tokens": 128, "reasoning_effort": "high"})
               final_content = final.get("choices", [{}])[0].get("message", {}).get("content") or ""
               print("Agent follow-up HTTP:", code, "| visible response present:", bool(final_content), "| preview:", final_content[:160])
           except Exception as exc:
