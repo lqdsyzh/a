@@ -4,6 +4,9 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Build
+import android.view.WindowInsets
+import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -183,6 +186,21 @@ class MainActivity : Activity() {
 
         root.addView(text("文件正文只在内存中临时保留，用于下一轮 Agent 任务；聊天文字记录未加密。不要导入密码、验证码、证件或隐私资料。", 11, secondaryText))
         setContentView(root)
+        window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            root.setOnApplyWindowInsetsListener { view, insets ->
+                val bars = insets.getInsets(WindowInsets.Type.systemBars())
+                val ime = insets.getInsets(WindowInsets.Type.ime())
+                view.setPadding(
+                    dp(18),
+                    bars.top + dp(8),
+                    dp(18),
+                    maxOf(bars.bottom, ime.bottom) + dp(8)
+                )
+                insets
+            }
+            root.requestApplyInsets()
+        }
     }
 
     private fun systemMessage(): JSONObject = JSONObject()
@@ -201,14 +219,16 @@ class MainActivity : Activity() {
                 val restored = JSONArray(saved)
                 if (restored.length() > 0 && restored.optJSONObject(0)?.optString("role") == "system") {
                     var migratedAttachments = false
-                    for (index in 0 until restored.length()) {
+                    // Always replace the persisted system prompt so upgrades take effect immediately.
+                    messages.put(systemMessage())
+                    for (index in 1 until restored.length()) {
                         val item = restored.optJSONObject(index)
                         if (item == null) {
                             messages.put(restored.get(index))
                             continue
                         }
-                        val role = item.optString("role")
-                        val content = item.optString("content")
+                        val role = item.optString("role", "")
+                        val content = if (item.isNull("content")) "" else item.optString("content", "")
                         val replacement = if (role == "user") {
                             when {
                                 content.startsWith("用户主动从设备文件选择器导入了一个文本文件") ->
@@ -225,7 +245,9 @@ class MainActivity : Activity() {
                             messages.put(item)
                         }
                     }
-                    if (migratedAttachments) saveConversation()
+                    if (migratedAttachments || restored.optJSONObject(0)?.optString("content") != systemMessage().optString("content")) {
+                        saveConversation()
+                    }
                     return
                 }
             } catch (_: Exception) {
@@ -258,7 +280,9 @@ class MainActivity : Activity() {
             val item = messages.optJSONObject(index) ?: continue
             val role = item.optString("role")
             if (role != "user" && role != "assistant") continue
-            val content = item.optString("content").trim()
+            if (item.isNull("content")) continue
+            val content = item.optString("content", "").trim()
+            if (content.isBlank() || content == "null") continue
             val displayContent = if (role == "user") {
                 when {
                     content.startsWith(pendingFileMetaPrefix) -> content.removePrefix(pendingFileMetaPrefix)
@@ -451,10 +475,30 @@ class MainActivity : Activity() {
             }
         }
 
-        val bytes = output.toByteArray()
+        var bytes = output.toByteArray()
         if (bytes.isEmpty()) throw IllegalArgumentException("文件为空。")
         if (bytes.any { it == 0.toByte() }) {
             throw IllegalArgumentException("文件包含二进制数据，已拒绝导入。")
+        }
+        // If the 64 KB cap lands inside a multi-byte UTF-8 character, discard only
+        // that incomplete trailing character. Invalid bytes elsewhere still fail.
+        if (truncated) {
+            var sequenceStart = bytes.lastIndex
+            while (sequenceStart >= 0 && (bytes[sequenceStart].toInt() and 0xC0) == 0x80) {
+                sequenceStart--
+            }
+            if (sequenceStart >= 0) {
+                val lead = bytes[sequenceStart].toInt() and 0xFF
+                val expectedLength = when (lead) {
+                    in 0xC2..0xDF -> 2
+                    in 0xE0..0xEF -> 3
+                    in 0xF0..0xF4 -> 4
+                    else -> 1
+                }
+                if (bytes.size - sequenceStart < expectedLength) {
+                    bytes = bytes.copyOf(sequenceStart)
+                }
+            }
         }
         val content = try {
             StandardCharsets.UTF_8.newDecoder()
@@ -706,11 +750,14 @@ class MainActivity : Activity() {
             val assistantMessage = successfulResponse.message ?: return Pair(false, "云端没有返回有效消息。")
             val toolCalls = assistantMessage.optJSONArray("tool_calls")
             if (toolCalls == null || toolCalls.length() == 0) {
-                val answer = assistantMessage.optString("content").trim()
+                val answer = if (assistantMessage.isNull("content")) "" else assistantMessage.optString("content", "").trim()
                 return Pair(true, answer.ifBlank { "模型没有返回文字内容，请重试。" })
             }
 
-            if (!agentEnabled) return Pair(true, assistantMessage.optString("content").ifBlank { "当前模型尝试调用工具，但 Agent 模式已关闭。" })
+            if (!agentEnabled) {
+                val content = if (assistantMessage.isNull("content")) "" else assistantMessage.optString("content", "")
+                return Pair(true, content.ifBlank { "当前模型尝试调用工具，但 Agent 模式已关闭。" })
+            }
             if (round == maxToolRounds) return Pair(true, "我已达到本次 Agent 的工具调用上限。请把任务拆成更小的步骤后继续。")
             messages.put(JSONObject()
                 .put("role", "assistant")
@@ -758,6 +805,57 @@ class MainActivity : Activity() {
         return Pair(true, "任务已完成。")
     }
 
+    private fun buildBoundedRequestConversation(
+        importedContexts: List<String>,
+        currentPromptIndex: Int
+    ): JSONArray {
+        val result = JSONArray()
+        if (messages.length() == 0) return result
+        result.put(systemMessage())
+
+        // Keep the most recent 24 chat/tool messages, but never begin in the
+        // middle of a tool-call exchange.
+        var start = maxOf(1, messages.length() - 24)
+        while (start > 1) {
+            val item = messages.optJSONObject(start) ?: break
+            if (item.optString("role") != "tool") break
+            start--
+        }
+
+        val maxContextChars = 48_000
+        var usedChars = systemMessage().optString("content").length
+        for (index in start until messages.length()) {
+            val original = messages.optJSONObject(index) ?: continue
+            if (index == currentPromptIndex) {
+                for (context in importedContexts) {
+                    val bounded = context.take(12_000)
+                    if (usedChars + bounded.length > maxContextChars) continue
+                    result.put(JSONObject().put("role", "user").put("content", bounded))
+                    usedChars += bounded.length
+                }
+            }
+
+            val copy = JSONObject(original.toString())
+            if (!copy.isNull("content")) {
+                val content = copy.optString("content", "")
+                val perMessageLimit = if (copy.optString("role") == "tool") 4_000 else 8_000
+                val boundedContent = content.take(perMessageLimit)
+                if (usedChars + boundedContent.length > maxContextChars) {
+                    if (copy.optString("role") == "tool") {
+                        copy.put("content", "（较早的工具结果已省略，以控制上下文长度。）")
+                    } else {
+                        continue
+                    }
+                } else {
+                    copy.put("content", boundedContent)
+                    usedChars += boundedContent.length
+                }
+            }
+            result.put(copy)
+        }
+        return result
+    }
+
     private data class CompletionResult(
         val success: Boolean,
         val message: JSONObject? = null,
@@ -784,15 +882,7 @@ class MainActivity : Activity() {
                 setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.2.0")
             }
 
-            val conversation = JSONArray()
-            for (index in 0 until messages.length()) {
-                if (index == currentPromptIndex) {
-                    for (context in importedContexts) {
-                        conversation.put(JSONObject().put("role", "user").put("content", context))
-                    }
-                }
-                conversation.put(messages.get(index))
-            }
+            val conversation = buildBoundedRequestConversation(importedContexts, currentPromptIndex)
             val payload = JSONObject()
                 .put("model", candidate.id)
                 .put("messages", conversation)
@@ -900,8 +990,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (isUser) Gravity.END else Gravity.START
             addView(bubble, LinearLayout.LayoutParams(
-                (resources.displayMetrics.widthPixels * 0.86f).toInt(),
-                ViewGroup.LayoutParams.WRAP_CONTENT
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                0.86f
             ))
         }
         chatColumn.addView(row, LinearLayout.LayoutParams(
