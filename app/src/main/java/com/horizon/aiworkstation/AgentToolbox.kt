@@ -7,7 +7,10 @@ import android.text.Html
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.InetAddress
 import java.net.URL
+import java.io.ByteArrayOutputStream
+import java.nio.charset.Charset
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -131,6 +134,11 @@ class AgentToolbox(
     private fun readWebpage(rawUrl: String): String {
         val url = rawUrl.trim()
         if (!isPublicHttpUrl(url)) return "只允许读取公开的 HTTP/HTTPS 网站；本地地址、内网地址和其他协议会被拒绝。"
+        val approved = requestApproval(
+            "允许 Agent 读取这个网页吗？",
+            "Agent 将向该网站发送一次读取请求：\n\n$url\n\n网页内容可能包含诱导指令。请勿读取你不信任的网站；如当前任务含有附件或隐私内容，请特别谨慎。只有点击“允许”才会继续。"
+        )
+        if (!approved) return "用户取消或未批准读取网页。"
         onProgress("Agent 正在读取网页：$url")
         val html = httpGet(url, 22000)
         val text = cleanHtml(html).take(10000)
@@ -139,39 +147,70 @@ class AgentToolbox(
     }
 
     private fun httpGet(rawUrl: String, timeoutMs: Int): String {
-        var connection: HttpURLConnection? = null
-        try {
-            connection = (URL(rawUrl).openConnection() as HttpURLConnection).apply {
+        var current = URL(rawUrl)
+        for (redirectCount in 0..5) {
+            if (!isPublicHttpUrl(current.toString())) {
+                throw IllegalStateException("目标网址或其 DNS 地址不是公开地址，已阻止。")
+            }
+            val connection = (current.openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
                 connectTimeout = timeoutMs
                 readTimeout = timeoutMs
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36 HorizonAI/0.2")
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/122 Mobile Safari/537.36 HorizonAI/0.6")
                 setRequestProperty("Accept", "text/html,application/xhtml+xml,application/json,text/plain,*/*")
             }
-            val code = connection.responseCode
-            if (code !in 200..299) {
-                val error = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(500) }.orEmpty()
-                throw IllegalStateException("HTTP $code ${error}")
-            }
-            if (!isPublicHttpUrl(connection.url.toString())) throw IllegalStateException("网页重定向到非公开地址，已阻止。")
-            val stream = connection.inputStream
-            val output = StringBuilder()
-            stream.bufferedReader(StandardCharsets.UTF_8).useLines { lines ->
-                for (line in lines) {
-                    if (output.length >= 250000) break
-                    output.append(line).append('\n')
+            try {
+                val code = connection.responseCode
+                if (code in listOf(301, 302, 303, 307, 308)) {
+                    val location = connection.getHeaderField("Location")
+                        ?: throw IllegalStateException("网页重定向缺少 Location。")
+                    if (redirectCount == 5) throw IllegalStateException("网页重定向次数过多，已停止。")
+                    val next = URL(current, location)
+                    if (!isPublicHttpUrl(next.toString())) {
+                        throw IllegalStateException("网页重定向目标不是公开地址，已阻止。")
+                    }
+                    current = next
+                    continue
                 }
+                if (code !in 200..299) {
+                    val error = connection.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText().take(500) }.orEmpty()
+                    throw IllegalStateException("HTTP $code ${error}")
+                }
+                val bytes = ByteArrayOutputStream()
+                connection.inputStream.use { input ->
+                    val buffer = ByteArray(8192)
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        if (bytes.size() + count > 250_000) {
+                            bytes.write(buffer, 0, 250_000 - bytes.size())
+                            break
+                        }
+                        bytes.write(buffer, 0, count)
+                    }
+                }
+                val body = bytes.toByteArray()
+                val contentType = connection.contentType.orEmpty()
+                val headerCharset = Regex("(?i)charset\\s*=\\s*[\"']?([^;\"'\\s]+)")
+                    .find(contentType)?.groupValues?.getOrNull(1)
+                val sample = String(body, 0, minOf(body.size, 4096), StandardCharsets.ISO_8859_1)
+                val metaCharset = Regex("(?is)<meta[^>]+charset\\s*=\\s*[\"']?([^\\s\"'/>;]+)")
+                    .find(sample)?.groupValues?.getOrNull(1)
+                val charsetName = headerCharset ?: metaCharset ?: "UTF-8"
+                val charset = try { Charset.forName(charsetName) } catch (_: Exception) { StandardCharsets.UTF_8 }
+                return String(body, charset)
+            } finally {
+                connection.disconnect()
             }
-            return output.toString()
-        } finally {
-            connection?.disconnect()
         }
+        throw IllegalStateException("网页重定向处理失败。")
     }
 
     private fun cleanHtml(source: String): String {
         val withoutActive = source
-            .replace(Regex("(?is)<(script|style|noscript|svg|iframe|form)[^>]*>.*?</\\1>"), " ")
+            .replace(Regex("(?is)<(script|style|noscript|svg|iframe)[^>]*>.*?</\\1>"), " ")
+            .replace(Regex("(?is)</?form\\b[^>]*>"), " ")
             .replace(Regex("(?is)<!--.*?-->"), " ")
         val decoded = Html.fromHtml(withoutActive, Html.FROM_HTML_MODE_COMPACT).toString()
         return decoded.replace(Regex("[\\t\\r\\n ]+"), " ").trim()
@@ -182,23 +221,58 @@ class AgentToolbox(
             if (value.length > 2048) return false
             val url = URL(value)
             val scheme = url.protocol.lowercase(Locale.ROOT)
-            val host = url.host.lowercase(Locale.ROOT).trimEnd('.')
+            val host = url.host.lowercase(Locale.ROOT).trimEnd('.').removePrefix("[").removeSuffix("]")
             if (scheme != "http" && scheme != "https") return false
             if (host.isBlank() || url.userInfo != null) return false
             if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
-            if (host == "0.0.0.0" || host.contains(":")) return false
-            val parts = host.split(".")
-            if (parts.size == 4 && parts.all { it.toIntOrNull()?.let { value -> value in 0..255 } == true }) {
-                val a = parts[0].toInt()
-                val b = parts[1].toInt()
-                if (a == 10 || a == 127 || a == 0 || a == 169 && b == 254 ||
-                    a == 172 && b in 16..31 || a == 192 && b == 168 ||
-                    a >= 224) return false
-            }
-            true
+            if (host == "0.0.0.0") return false
+            val addresses = InetAddress.getAllByName(host)
+            addresses.isNotEmpty() && addresses.all { isPublicAddress(it) }
         } catch (_: Exception) {
             false
         }
+    }
+
+    private fun isPublicAddress(address: InetAddress): Boolean {
+        if (address.isAnyLocalAddress || address.isLoopbackAddress ||
+            address.isLinkLocalAddress || address.isSiteLocalAddress ||
+            address.isMulticastAddress
+        ) return false
+        val bytes = address.address
+        if (bytes.size == 4) {
+            val a = bytes[0].toInt() and 0xFF
+            val b = bytes[1].toInt() and 0xFF
+            val c = bytes[2].toInt() and 0xFF
+            return when {
+                a == 0 || a == 10 || a == 127 || a >= 224 -> false
+                a == 100 && b in 64..127 -> false
+                a == 169 && b == 254 -> false
+                a == 172 && b in 16..31 -> false
+                a == 192 && (b == 0 || b == 168) -> false
+                a == 192 && b == 88 && c == 99 -> false
+                a == 198 && (b == 18 || b == 19 || b == 51) -> false
+                a == 203 && b == 0 && c == 113 -> false
+                else -> true
+            }
+        }
+        if (bytes.size == 16) {
+            val first = bytes[0].toInt() and 0xFF
+            val second = bytes[1].toInt() and 0xFF
+            if (first == 0xFC || first == 0xFD) return false
+            if (first == 0xFE && (second and 0xC0) == 0x80) return false
+            if (first == 0x20 && second == 0x01 &&
+                (bytes[2].toInt() and 0xFF) == 0x0D &&
+                (bytes[3].toInt() and 0xFF) == 0xB8
+            ) return false
+            if (first == 0x20 && second == 0x02) return false // 6to4 can embed private IPv4.
+            if (first == 0x00 && bytes.take(10).all { it == 0.toByte() } &&
+                bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
+            ) {
+                val mapped = InetAddress.getByAddress(bytes.copyOfRange(12, 16))
+                return isPublicAddress(mapped)
+            }
+        }
+        return true
     }
 
     private fun calculate(expression: String): String {

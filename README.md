@@ -2,7 +2,7 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — chat-history and responsive-layout fixes (0.5.1)
+## Current milestone — web access safety and compatibility (0.6.0)
 
 - Native Kotlin Android app, Android 8.0+ (API 26), with responsive chat bubbles and Android 15+ system-bar/IME insets handling.
 - Primary cloud model: Kilo Gateway `prime-intellect/intellect-4:free`.
@@ -12,7 +12,10 @@ Android-first AI workstation, built for use on an Android tablet.
 - Agent mode is enabled by default and can be turned off in the chat screen.
 - Chat history is saved locally on the device and restored on next launch; the system prompt is refreshed during migration, null tool-call messages are hidden, and request context is bounded to recent messages and a character budget. A Clear History button removes it after confirmation.
 - Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information. Imported file bodies are not persisted by version 0.4.3 and later.
-- Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
+- Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction with per-read user approval, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
+- Web reads now disable automatic redirects and validate every redirect target before following it; hostnames are resolved and private, loopback, link-local, shared, documentation, multicast, and reserved IP ranges are rejected. Redirects are capped at five hops.
+- Web responses are bounded to 250 KB and decode the declared HTTP charset or HTML meta charset before falling back to UTF-8. Text inside forms is retained while form tags are removed.
+- DNS preflight is a defense-in-depth check, not a network-layer DNS pin; a hostile DNS operator may still attempt rebinding between validation and connection. Avoid opening untrusted sites and never attach confidential data to an Agent task.
 - Users can import a text/code file through the Android system document picker for read-only analysis. Only the user-selected file is read; common text/code extensions and text MIME types are accepted, strict UTF-8 decoding is used, and each file is capped at 64 KB. If the cap falls inside the final multi-byte UTF-8 character, only that incomplete trailing character is dropped; malformed bytes elsewhere are still rejected. No broad storage permission is requested.
 - Imported file bodies are held only in memory and inserted into requests for the next Agent task; they are not saved to chat history. After a successful task the in-memory body is discarded. If a request fails, the attachment remains in memory for retry; restarting the app discards it. A button can clear pending attachments manually. Chat history stores only attachment metadata. On upgrade, legacy file bodies from earlier versions are removed from saved conversation history.
 - The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
@@ -34,6 +37,7 @@ Included now:
 - Web search and public webpage reading.
 - Calculator and local device time.
 - Explicit user approval before launching an external browser URL.
+- Explicit user approval before each webpage read; redirects are manually checked and restricted to public destinations.
 
 Not included yet:
 - Android AccessibilityService screen reading/taps/typing.
