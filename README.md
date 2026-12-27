@@ -2,17 +2,17 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — reasoning-first autonomous Agent (0.4.1)
+## Current milestone — reasoning-first autonomous Agent (0.4.3)
 
 - Native Kotlin Android app, Android 8.0+ (API 26).
 - Default cloud model: Kilo Gateway `prime-intellect/intellect-4:free`, a free model currently listed by Kilo with tool-calling and high reasoning-effort support.
 - No API key, account login, model registration, or user-hosted server is configured in the app.
 - Agent mode is enabled by default and can be turned off in the chat screen.
 - Chat history is saved locally on the device and restored on next launch; a Clear History button removes it after confirmation.
-- Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information.
+- Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information. Imported file bodies are not persisted by version 0.4.3 and later.
 - Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
-- Users can import a text/code file through the Android system document picker for read-only analysis. Only the user-selected file is read; common text/code extensions and text MIME types are accepted, UTF-8 is expected, and each file is capped at 64 KB. No broad storage permission is requested.
-- Imported file contents are added to the local conversation and sent to the cloud model only when the user sends a subsequent message. Conversation storage is not encrypted; avoid sensitive files.
+- Users can import a text/code file through the Android system document picker for read-only analysis. Only the user-selected file is read; common text/code extensions and text MIME types are accepted, strict UTF-8 decoding is used, and each file is capped at 64 KB. No broad storage permission is requested.
+- Imported file bodies are held only in memory and inserted into requests for the next Agent task; they are not saved to chat history. After a successful task the in-memory body is discarded. If a request fails, the attachment remains in memory for retry; restarting the app discards it. A button can clear pending attachments manually. Chat history stores only attachment metadata. On upgrade, legacy file bodies from earlier versions are removed from saved conversation history.
 - The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
 - GitHub Actions builds debug and unsigned release APK artifacts.

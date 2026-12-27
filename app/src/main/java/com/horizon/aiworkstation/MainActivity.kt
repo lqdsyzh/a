@@ -18,6 +18,8 @@ import android.app.AlertDialog
 import android.net.Uri
 import android.provider.OpenableColumns
 import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -45,8 +47,13 @@ class MainActivity : Activity() {
     private lateinit var agentButton: Button
     private lateinit var clearButton: Button
     private lateinit var fileButton: Button
+    private lateinit var clearFilesButton: Button
     private val filePickerRequestCode = 4107
     private val maxImportedBytes = 64 * 1024
+    private val pendingImportedContexts = mutableListOf<String>()
+    private val pendingFileMetaPrefix = "[HORIZON_PENDING_FILE]\n"
+    private val sentFileMetaPrefix = "[HORIZON_SENT_FILE]\n"
+    private val expiredFileMetaPrefix = "[HORIZON_EXPIRED_FILE]\n"
     private lateinit var status: TextView
     private lateinit var chatScroll: ScrollView
     private lateinit var agentTools: AgentToolbox
@@ -115,7 +122,22 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(54, 75, 105))
             setOnClickListener { confirmImportTextFile() }
         }
-        root.addView(fileButton, LinearLayout.LayoutParams(
+        clearFilesButton = Button(this).apply {
+            text = "清除待发送附件"
+            setTextColor(primaryText)
+            setBackgroundColor(Color.rgb(74, 83, 101))
+            isEnabled = false
+            setOnClickListener { confirmClearPendingFiles() }
+        }
+        val fileActionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        fileActionsRow.addView(fileButton, LinearLayout.LayoutParams(0, dp(42), 1f))
+        fileActionsRow.addView(clearFilesButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
+            leftMargin = dp(8)
+        })
+        root.addView(fileActionsRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
         ).apply { topMargin = dp(6) })
 
@@ -155,7 +177,7 @@ class MainActivity : Activity() {
         ).apply { leftMargin = dp(8) })
         root.addView(composer)
 
-        root.addView(text("导入的文本会在你发送下一条消息时发给云端模型；本地聊天记录未加密。不要导入密码、验证码、证件或隐私资料。", 11, secondaryText))
+        root.addView(text("文件正文只在内存中临时保留，用于下一轮 Agent 任务；聊天文字记录未加密。不要导入密码、验证码、证件或隐私资料。", 11, secondaryText))
         setContentView(root)
     }
 
@@ -174,7 +196,32 @@ class MainActivity : Activity() {
             try {
                 val restored = JSONArray(saved)
                 if (restored.length() > 0 && restored.optJSONObject(0)?.optString("role") == "system") {
-                    for (index in 0 until restored.length()) messages.put(restored.get(index))
+                    var migratedAttachments = false
+                    for (index in 0 until restored.length()) {
+                        val item = restored.optJSONObject(index)
+                        if (item == null) {
+                            messages.put(restored.get(index))
+                            continue
+                        }
+                        val role = item.optString("role")
+                        val content = item.optString("content")
+                        val replacement = if (role == "user") {
+                            when {
+                                content.startsWith("用户主动从设备文件选择器导入了一个文本文件") ->
+                                    expireSavedAttachment(content)
+                                content.startsWith(pendingFileMetaPrefix) ->
+                                    expireSavedAttachment(content.removePrefix(pendingFileMetaPrefix))
+                                else -> null
+                            }
+                        } else null
+                        if (replacement != null) {
+                            messages.put(JSONObject().put("role", role).put("content", replacement))
+                            migratedAttachments = true
+                        } else {
+                            messages.put(item)
+                        }
+                    }
+                    if (migratedAttachments) saveConversation()
                     return
                 }
             } catch (_: Exception) {
@@ -182,6 +229,16 @@ class MainActivity : Activity() {
             }
         }
         messages.put(systemMessage())
+    }
+
+    private fun expireSavedAttachment(content: String): String {
+        val fileName = content.substringAfter("文件名：", "未命名文件")
+            .substringBefore('\n')
+            .take(120)
+            .ifBlank { "未命名文件" }
+        return expiredFileMetaPrefix +
+            "已导入文件：$fileName\n" +
+            "文件正文只在内存中临时保存；应用重启后已清除。旧版本保存在本地历史中的文件正文也已在升级时清理。需要再次分析时，请重新导入文件。"
     }
 
     private fun saveConversation() {
@@ -198,15 +255,15 @@ class MainActivity : Activity() {
             val role = item.optString("role")
             if (role != "user" && role != "assistant") continue
             val content = item.optString("content").trim()
-            val displayContent = if (
-                role == "user" &&
-                content.startsWith("用户主动从设备文件选择器导入了一个文本文件")
-            ) {
-                val fileName = content.substringAfter("文件名：", "文本文件").substringBefore('\n').take(120)
-                val importedBody = content.substringAfter("--- 不可信文件内容开始 ---", "")
-                    .substringBefore("--- 不可信文件内容结束 ---")
-                val suffix = if (content.contains("提示：文件超过 64 KB")) "（仅前 64 KB）" else ""
-                "已导入文件：$fileName\n${importedBody.length} 个字符$suffix。"
+            val displayContent = if (role == "user") {
+                when {
+                    content.startsWith(pendingFileMetaPrefix) -> content.removePrefix(pendingFileMetaPrefix)
+                    content.startsWith(sentFileMetaPrefix) -> content.removePrefix(sentFileMetaPrefix)
+                    content.startsWith(expiredFileMetaPrefix) -> content.removePrefix(expiredFileMetaPrefix)
+                    content.startsWith("用户主动从设备文件选择器导入了一个文本文件") ->
+                        expireSavedAttachment(content).removePrefix(expiredFileMetaPrefix)
+                    else -> content
+                }
             } else content
             if (displayContent.isNotBlank()) addMessage(role, displayContent)
         }
@@ -219,8 +276,10 @@ class MainActivity : Activity() {
             .setNegativeButton("取消", null)
             .setPositiveButton("清空") { _, _ ->
                 while (messages.length() > 0) messages.remove(0)
+                pendingImportedContexts.clear()
                 messages.put(systemMessage())
                 preferences.edit().remove("conversation_json").apply()
+                updatePendingFileButton()
                 chatColumn.removeAllViews()
                 addMessage("assistant", welcomeText)
                 status.text = "本地聊天记录已清空"
@@ -229,12 +288,67 @@ class MainActivity : Activity() {
     }
 
 
+    private fun confirmClearPendingFiles() {
+        if (pendingImportedContexts.isEmpty()) {
+            status.text = "当前没有待发送的文件附件"
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("清除待发送附件？")
+            .setMessage("这会清除尚未发送给云端模型的文件内容，并从聊天记录中移除对应的附件条目。原文件不会受到影响。")
+            .setNegativeButton("取消", null)
+            .setPositiveButton("清除") { _, _ -> clearPendingFilesNow() }
+            .show()
+    }
+
+    private fun clearPendingFilesNow() {
+        pendingImportedContexts.clear()
+        for (index in messages.length() - 1 downTo 1) {
+            val item = messages.optJSONObject(index) ?: continue
+            if (item.optString("role") == "user" &&
+                item.optString("content").startsWith(pendingFileMetaPrefix)
+            ) {
+                messages.remove(index)
+            }
+        }
+        saveConversation()
+        chatColumn.removeAllViews()
+        renderSavedMessages()
+        addMessage("assistant", "尚未发送的文件附件已清除；设备中的原文件未被修改。")
+        updatePendingFileButton()
+        status.text = "待发送附件已清除"
+    }
+
+    private fun markPendingAttachmentsSent() {
+        for (index in 1 until messages.length()) {
+            val item = messages.optJSONObject(index) ?: continue
+            val content = item.optString("content")
+            if (item.optString("role") == "user" && content.startsWith(pendingFileMetaPrefix)) {
+                messages.put(
+                    index,
+                    JSONObject(item.toString()).put(
+                        "content",
+                        sentFileMetaPrefix + content.removePrefix(pendingFileMetaPrefix)
+                            .replaceFirst("文件名：", "已发送文件附件：")
+                    )
+                )
+            }
+        }
+    }
+
+    private fun updatePendingFileButton() {
+        if (!::clearFilesButton.isInitialized) return
+        val count = pendingImportedContexts.size
+        clearFilesButton.text = if (count > 0) "清除待发送附件（$count）" else "清除待发送附件"
+        clearFilesButton.isEnabled = count > 0 && sendButton.isEnabled
+    }
+
     private fun confirmImportTextFile() {
         AlertDialog.Builder(this)
             .setTitle("只读导入文本文件")
             .setMessage(
                 "你将通过 Android 系统文件选择器主动选择一个文本或代码文件。应用只读取所选文件，不会修改或删除原文件。\n\n" +
-                    "文件内容会保存在本地聊天记录中，并在你发送下一条消息时一并发送给云端模型。单个文件最多读取 64 KB。聊天记录未加密，请勿导入密码、验证码、身份证件、支付信息或其他敏感内容。"
+                    "文件正文只在内存中临时保留，并用于下一轮 Agent 任务；成功完成后自动清除。你也可以手动清除待发送附件。应用重启后，未发送的文件正文会丢弃，聊天记录只保留文件名和状态，不保存正文。单个文件最多读取 64 KB。聊天文字记录未加密；云端模型服务会处理发送的内容，请勿导入密码、验证码、证件、支付信息或其他敏感资料。"
             )
             .setNegativeButton("取消", null)
             .setPositiveButton("选择文件") { _, _ -> launchTextFilePicker() }
@@ -338,11 +452,16 @@ class MainActivity : Activity() {
         if (bytes.any { it == 0.toByte() }) {
             throw IllegalArgumentException("文件包含二进制数据，已拒绝导入。")
         }
-        val content = String(bytes, StandardCharsets.UTF_8)
-        if (content.isBlank()) throw IllegalArgumentException("文件没有可读取的文本内容。")
-        if (content.count { it == '\uFFFD' } > 8) {
-            throw IllegalArgumentException("文件似乎不是 UTF-8 文本编码，暂不支持导入。")
+        val content = try {
+            StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString()
+        } catch (_: Exception) {
+            throw IllegalArgumentException("文件不是有效的 UTF-8 文本编码，暂不支持导入。")
         }
+        if (content.isBlank()) throw IllegalArgumentException("文件没有可读取的文本内容。")
         return ImportedTextFile(displayName, content, truncated)
     }
 
@@ -366,14 +485,17 @@ class MainActivity : Activity() {
                         append(imported.content)
                         append("\n--- 不可信文件内容结束 ---")
                     }
-                    messages.put(JSONObject().put("role", "user").put("content", fileContext))
+                    pendingImportedContexts.add(fileContext)
+                    val suffix = if (imported.truncated) "（仅前 64 KB）" else ""
+                    val metadata = pendingFileMetaPrefix +
+                        "文件名：${imported.displayName}\n" +
+                        "文件字符数：${imported.content.length}$suffix\n" +
+                        "文件正文仅在内存中临时保存，随下一轮 Agent 任务使用；成功后清除。应用重启后需要重新导入。"
+                    messages.put(JSONObject().put("role", "user").put("content", metadata))
                     saveConversation()
-                    val suffix = if (imported.truncated) "（仅导入前 64 KB）" else ""
-                    addMessage(
-                        "user",
-                        "已只读导入文件：${imported.displayName}\n${imported.content.length} 个字符$suffix。下一条消息可以要求我总结、解释或检查这个文件。"
-                    )
-                    setBusy(false, "文件已加入当前对话；发送下一条消息时才会发给云端模型。")
+                    addMessage("user", metadata.removePrefix(pendingFileMetaPrefix))
+                    updatePendingFileButton()
+                    setBusy(false, "文件已准备好；正文只会随下一条消息发送一次。")
                 }
             } catch (e: Exception) {
                 mainHandler.post {
@@ -392,34 +514,45 @@ class MainActivity : Activity() {
         val prompt = input.text.toString().trim()
         if (prompt.isEmpty() || !sendButton.isEnabled) return
         input.setText("")
+        val importedContextsForTurn = pendingImportedContexts.toList()
+        pendingImportedContexts.clear()
+        val currentPromptIndex = messages.length()
         messages.put(JSONObject().put("role", "user").put("content", prompt))
         saveConversation()
         addMessage("user", prompt)
         setBusy(true, if (agentEnabled) "正在连接 Kilo 免费模型并运行 Agent…" else "正在连接 Kilo 免费模型…")
         executor.execute {
-            val result = runAgentTurn()
+            val result = runAgentTurn(importedContextsForTurn, currentPromptIndex)
             mainHandler.post {
                 if (result.first) {
+                    markPendingAttachmentsSent()
                     messages.put(JSONObject().put("role", "assistant").put("content", result.second))
                     addMessage("assistant", result.second)
                     saveConversation()
                     status.text = "云端：INTELLECT-4 Free · 已收到回复"
                 } else {
-                    addMessage("assistant", "暂时无法完成请求：${result.second}\n\n请检查网络或稍后重试。")
+                    if (importedContextsForTurn.isNotEmpty()) {
+                        pendingImportedContexts.addAll(0, importedContextsForTurn)
+                    }
+                    addMessage("assistant", "暂时无法完成请求：${result.second}\n\n请检查网络或稍后重试。待发送文件内容仍暂存在内存中，可以重试。")
                     status.text = "云端服务暂时不可用"
                 }
                 setBusy(false, status.text.toString())
+                updatePendingFileButton()
             }
         }
     }
 
-    private fun runAgentTurn(): Pair<Boolean, String> {
+    private fun runAgentTurn(
+        importedContexts: List<String>,
+        currentPromptIndex: Int
+    ): Pair<Boolean, String> {
         val maxToolRounds = if (agentEnabled) 8 else 0
         val maxToolCallsPerRound = 4
         val maxToolCallsPerTurn = 12
         var totalToolCalls = 0
         for (round in 0..maxToolRounds) {
-            val response = requestKiloCompletion()
+            val response = requestKiloCompletion(importedContexts, currentPromptIndex)
             if (!response.success) return Pair(false, response.error)
             val assistantMessage = response.message ?: return Pair(false, "云端没有返回有效消息。")
             val toolCalls = assistantMessage.optJSONArray("tool_calls")
@@ -478,7 +611,10 @@ class MainActivity : Activity() {
 
     private data class CompletionResult(val success: Boolean, val message: JSONObject? = null, val error: String = "")
 
-    private fun requestKiloCompletion(): CompletionResult {
+    private fun requestKiloCompletion(
+        importedContexts: List<String>,
+        currentPromptIndex: Int
+    ): CompletionResult {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL("https://ai-gateway.kilo.ai/api/v1/chat/completions").openConnection() as HttpURLConnection).apply {
@@ -493,7 +629,14 @@ class MainActivity : Activity() {
             }
 
             val conversation = JSONArray()
-            for (index in 0 until messages.length()) conversation.put(messages.get(index))
+            for (index in 0 until messages.length()) {
+                if (index == currentPromptIndex) {
+                    for (context in importedContexts) {
+                        conversation.put(JSONObject().put("role", "user").put("content", context))
+                    }
+                }
+                conversation.put(messages.get(index))
+            }
             val payload = JSONObject()
                 .put("model", modelId)
                 .put("messages", conversation)
@@ -592,6 +735,8 @@ class MainActivity : Activity() {
         agentButton.isEnabled = !busy
         clearButton.isEnabled = !busy
         fileButton.isEnabled = !busy
+        clearFilesButton.isEnabled = !busy && pendingImportedContexts.isNotEmpty()
+        updatePendingFileButton()
         status.text = label
     }
 
