@@ -228,6 +228,9 @@ class MainActivity : Activity() {
 
     private fun runAgentTurn(): Pair<Boolean, String> {
         val maxToolRounds = if (agentEnabled) 8 else 0
+        val maxToolCallsPerRound = 4
+        val maxToolCallsPerTurn = 12
+        var totalToolCalls = 0
         for (round in 0..maxToolRounds) {
             val response = requestKiloCompletion()
             if (!response.success) return Pair(false, response.error)
@@ -246,17 +249,33 @@ class MainActivity : Activity() {
                 .put("tool_calls", toolCalls))
 
             for (index in 0 until toolCalls.length()) {
-                val call = toolCalls.optJSONObject(index) ?: continue
-                val callId = call.optString("id", "tool_call_${round}_$index")
-                val function = call.optJSONObject("function") ?: JSONObject()
+                val call = toolCalls.optJSONObject(index)
+                val callId = call?.optString("id").orEmpty().ifBlank { "tool_call_${round}_$index" }
+                val function = call?.optJSONObject("function") ?: JSONObject()
                 val name = function.optString("name")
                 val rawArgs = function.optString("arguments", "{}")
-                val args = try { JSONObject(rawArgs) } catch (_: Exception) { JSONObject() }
-                mainHandler.post { status.text = "Agent 正在执行：$name" }
-                val result = try {
-                    agentTools.execute(name, args)
-                } catch (e: Exception) {
-                    "工具执行失败：${e.localizedMessage ?: e.javaClass.simpleName}"
+                val result = when {
+                    call == null -> "工具调用格式无效，已拒绝执行。"
+                    index >= maxToolCallsPerRound -> "本轮工具调用超过每轮 $maxToolCallsPerRound 次的安全上限，已拒绝执行。"
+                    totalToolCalls >= maxToolCallsPerTurn -> "本次任务的工具预算已达到 $maxToolCallsPerTurn 次，已拒绝继续调用。请先根据已有结果完成任务或向用户说明限制。"
+                    else -> {
+                        totalToolCalls++
+                        val args = try {
+                            JSONObject(rawArgs)
+                        } catch (_: Exception) {
+                            null
+                        }
+                        if (args == null) {
+                            "工具参数不是有效 JSON，已拒绝执行。"
+                        } else {
+                            mainHandler.post { status.text = "Agent 正在执行：$name（第 $totalToolCalls/$maxToolCallsPerTurn 次）" }
+                            try {
+                                agentTools.execute(name, args)
+                            } catch (e: Exception) {
+                                "工具执行失败：${e.localizedMessage ?: e.javaClass.simpleName}"
+                            }
+                        }
+                    }
                 }
                 messages.put(
                     JSONObject()
