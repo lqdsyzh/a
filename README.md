@@ -2,31 +2,31 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — anonymous cloud AI + Agent with local chat history (0.3.0)
+## Current milestone — reasoning-first autonomous Agent (0.4.0)
 
 - Native Kotlin Android app, Android 8.0+ (API 26).
-- Default cloud model: Kilo Gateway `kilo-auto/free`.
+- Default cloud model: Kilo Gateway `prime-intellect/intellect-4:free`, a free model currently listed by Kilo with tool-calling and high reasoning-effort support.
 - No API key, account login, model registration, or user-hosted server is configured in the app.
 - Agent mode is enabled by default and can be turned off in the chat screen.
 - Chat history is saved locally on the device and restored on next launch; a Clear History button removes it after confirmation.
 - Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information.
 - Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
-- The model can request tools through Kilo's OpenAI-compatible function/tool-calling API. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
+- The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
 - GitHub Actions builds debug and unsigned release APK artifacts.
 
 ## Cloud model and privacy limitations
 
-Kilo documents anonymous inference for free models, and its live model catalog currently lists `kilo-auto/free` as a no-credit free route that supports tool calls. The actual underlying model is selected/rotated by the provider and can change. Anonymous limits are applied by IP address, so availability may be affected by shared Wi-Fi, mobile network changes, provider policy, traffic, or outages. This is not guaranteed unlimited service.
+Kilo documents anonymous inference for free models. Its live model catalog currently lists `prime-intellect/intellect-4:free` as a free model supporting tools and reasoning effort. This is a stronger agent-oriented choice than the previous random `kilo-auto/free` route, but model availability and free access can change. Anonymous limits are applied by IP address, so availability may be affected by shared Wi-Fi, mobile network changes, provider policy, traffic, or outages. This is not guaranteed unlimited service.
 
-Kilo's documentation warns that Auto Free may route prompts to upstream providers that log prompts and outputs and use them to improve services. Do not send passwords, verification codes, identity documents, payment information, private files, or confidential content. The app does not embed any secret API key.
+Kilo's live catalog marks the selected free model as potentially using prompts for provider improvement. Treat all prompts as potentially visible to the upstream model provider. Do not send passwords, verification codes, identity documents, payment information, private files, or confidential content. The app does not embed any secret API key.
 
 ## Agent scope and safety
 
 This is an original Android Agent implementation inspired by common assistant workflows; it is **not a complete DSH-GO port or feature-equivalent clone**.
 
 Included now:
-- Multi-turn cloud chat with tool-call loop (bounded to five tool rounds per user turn).
+- Multi-turn cloud chat with tool-call loop (bounded to eight tool rounds per user turn).
 - Web search and public webpage reading.
 - Calculator and local device time.
 - Explicit user approval before launching an external browser URL.
