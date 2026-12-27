@@ -2,7 +2,7 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — reasoning-first autonomous Agent (0.4.0)
+## Current milestone — reasoning-first autonomous Agent (0.4.1)
 
 - Native Kotlin Android app, Android 8.0+ (API 26).
 - Default cloud model: Kilo Gateway `prime-intellect/intellect-4:free`, a free model currently listed by Kilo with tool-calling and high reasoning-effort support.
@@ -11,7 +11,7 @@ Android-first AI workstation, built for use on an Android tablet.
 - Chat history is saved locally on the device and restored on next launch; a Clear History button removes it after confirmation.
 - Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information.
 - Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
-- The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
+- The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
 - GitHub Actions builds debug and unsigned release APK artifacts.
 
@@ -26,7 +26,7 @@ Kilo's live catalog marks the selected free model as potentially using prompts f
 This is an original Android Agent implementation inspired by common assistant workflows; it is **not a complete DSH-GO port or feature-equivalent clone**.
 
 Included now:
-- Multi-turn cloud chat with tool-call loop (bounded to eight tool rounds per user turn).
+- Multi-turn cloud chat with tool-call loop (bounded to eight tool rounds, four tool requests per round, and twelve tool executions per user turn; malformed tool arguments are rejected).
 - Web search and public webpage reading.
 - Calculator and local device time.
 - Explicit user approval before launching an external browser URL.
