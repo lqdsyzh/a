@@ -2,12 +2,14 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — anonymous cloud AI + Agent preview (0.2.0)
+## Current milestone — anonymous cloud AI + Agent with local chat history (0.3.0)
 
 - Native Kotlin Android app, Android 8.0+ (API 26).
 - Default cloud model: Kilo Gateway `kilo-auto/free`.
 - No API key, account login, model registration, or user-hosted server is configured in the app.
 - Agent mode is enabled by default and can be turned off in the chat screen.
+- Chat history is saved locally on the device and restored on next launch; a Clear History button removes it after confirmation.
+- Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information.
 - Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
 - The model can request tools through Kilo's OpenAI-compatible function/tool-calling API. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
