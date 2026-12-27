@@ -32,7 +32,7 @@ class MainActivity : Activity() {
     private val modelId = "prime-intellect/intellect-4:free"
     private val messages = JSONArray()
     private val preferences by lazy { getSharedPreferences("horizon_chat", MODE_PRIVATE) }
-    private val welcomeText = "你好！我是 Horizon AI。默认连接 Kilo 免费云端模型，不需要填写 API Key。Agent 已开启：我可以按需搜索网页、读取公开网页、计算，并在你批准后打开网页。免费服务有 IP 限流，请勿发送隐私资料。"
+    private val welcomeText = "你好！我是 Horizon AI。默认连接 INTELLECT-4 Free 云端模型，不需要填写 API Key。Agent 已开启：我可以按需搜索网页、读取公开网页、计算，并在你批准后打开网页。免费服务有 IP 限流，请勿发送隐私资料。"
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var chatColumn: LinearLayout
@@ -58,7 +58,7 @@ class MainActivity : Activity() {
             addMessage("assistant", welcomeText)
         } else {
             renderSavedMessages()
-            status.text = "已恢复本地聊天记录 · Kilo Auto Free"
+            status.text = "已恢复本地聊天记录 · INTELLECT-4 Free"
         }
     }
 
@@ -70,7 +70,7 @@ class MainActivity : Activity() {
         }
         root.addView(text("HORIZON AI WORKSTATION", 12, accent, true))
         root.addView(text("AI 工作站", 27, primaryText, true))
-        status = text("云端：Kilo Auto Free · 免 API Key", 13, secondaryText)
+        status = text("云端：INTELLECT-4 Free · 免 API Key", 13, secondaryText)
         root.addView(status)
 
         agentButton = Button(this).apply {
@@ -216,7 +216,7 @@ class MainActivity : Activity() {
                     messages.put(JSONObject().put("role", "assistant").put("content", result.second))
                     addMessage("assistant", result.second)
                     saveConversation()
-                    status.text = "云端：Kilo Auto Free · 已收到回复"
+                    status.text = "云端：INTELLECT-4 Free · 已收到回复"
                 } else {
                     addMessage("assistant", "暂时无法完成请求：${result.second}\n\n请检查网络或稍后重试。")
                     status.text = "云端服务暂时不可用"
