@@ -13,7 +13,7 @@ android {
         versionName = "0.7.0"
     }
     buildTypes {
-        debug { applicationIdSuffix = ".debug"; versionNameSuffix = "-debug" }
+        debug { applicationIdSuffix = ".agentpreview"; versionNameSuffix = "-agent-preview" }
         release { isMinifyEnabled = false }
     }
     compileOptions {
