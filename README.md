@@ -21,7 +21,7 @@ Android-first AI workstation, built for use on an Android tablet.
 - Imported file bodies are held only in memory and inserted into requests for the next Agent task; they are not saved to chat history. After a successful task the in-memory body is discarded. If a request fails, the attachment remains in memory for retry; restarting the app discards it. A button can clear pending attachments manually. Chat history stores only attachment metadata. On upgrade, legacy file bodies from earlier versions are removed from saved conversation history.
 - The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
-- GitHub Actions builds debug and unsigned release APK artifacts.
+- The 0.7.0 Debug build uses the separate package ID `com.horizon.aiworkstation.agentpreview` and the app label “Horizon AI Agent 0.7 Preview”, so it can be installed alongside the older `.debug` build without uninstalling it. Local chat history is not migrated automatically. CI caches the preview debug signing key for repeatable updates on this branch.\n- GitHub Actions builds debug and unsigned release APK artifacts.
 
 ## Cloud model and privacy limitations
 
