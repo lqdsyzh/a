@@ -32,6 +32,11 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
+      - name: Restore stable preview debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: horizon-agent-preview-debug-keystore-v1
       - name: Non-gating live provider diagnostic (HTTP 429 is an availability warning)
         continue-on-error: true
         shell: bash
