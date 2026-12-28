@@ -23,7 +23,8 @@ import java.util.Locale
 class AgentToolbox(
     private val context: Context,
     private val onProgress: (String) -> Unit,
-    private val requestApproval: (String, String) -> Boolean
+    private val requestApproval: (String, String) -> Boolean,
+    private val exportTextFile: (String, String, String) -> String
 ) {
     @Volatile private var turnHasAttachment: Boolean = false
 
@@ -58,6 +59,15 @@ class AgentToolbox(
             JSONObject(),
             emptyArray()
         ))
+        val exportProperties = JSONObject()
+            .put("filename", JSONObject().put("type", "string").put("description", "A filename with a supported extension such as report.md, data.csv, output.json, or source.kt."))
+            .put("content", JSONObject().put("type", "string").put("description", "The complete UTF-8 text content to save."))
+        tools.put(tool(
+            "create_text_file",
+            "Create a real downloadable text document or source file. Supported extensions: txt, md, csv, tsv, json, html, xml, yaml, log, kt, java, py, js, ts, css, sql, sh, properties, toml and gradle. The user must choose the save location in the Android system file picker. Use only when the user asks for an actual file; never claim it was saved unless this tool confirms it.",
+            exportProperties,
+            arrayOf("filename", "content")
+        ))
         tools.put(tool(
             "open_url_in_browser",
             "Open a public web URL in the device browser. This always requires an explicit user approval dialog.",
@@ -73,6 +83,7 @@ class AgentToolbox(
             "open_webpage" -> readWebpage(args.optString("url"))
             "calculate" -> calculate(args.optString("expression").take(180))
             "get_current_time" -> getCurrentTime()
+            "create_text_file" -> createTextFile(args)
             "open_url_in_browser" -> openInBrowser(args.optString("url"))
             else -> "拒绝执行未知工具：$name"
         }
@@ -139,6 +150,17 @@ class AgentToolbox(
         } catch (_: Exception) {
             raw
         }
+    }
+
+    private fun createTextFile(args: JSONObject): String {
+        val spec = normalizeAgentExportFileName(args.optString("filename"))
+            ?: return "文件名无效或文件类型不受支持。请使用 .txt、.md、.csv、.json、.html、.xml 或支持的代码文件扩展名。"
+        val content = args.optString("content", "")
+        if (!isAgentExportContentWithinLimit(content)) {
+            return "文件内容为空或超过 ${MAX_AGENT_EXPORT_BYTES / 1024} KB 上限，未创建文件。请精简内容后重试。"
+        }
+        onProgress("Agent 已生成文件内容，等待你选择保存位置：${spec.fileName}")
+        return exportTextFile(spec.fileName, spec.mimeType, content)
     }
 
     private fun readWebpage(rawUrl: String): String {
