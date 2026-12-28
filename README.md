@@ -2,7 +2,7 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — tested web access safety and compatibility (0.6.1)
+## Current milestone — real Agent document export (0.7.0)
 
 - Native Kotlin Android app, Android 8.0+ (API 26), with responsive chat bubbles and Android 15+ system-bar/IME insets handling.
 - Primary cloud model: Kilo Gateway `prime-intellect/intellect-4:free`.
@@ -12,7 +12,7 @@ Android-first AI workstation, built for use on an Android tablet.
 - Agent mode is enabled by default and can be turned off in the chat screen.
 - Chat history is saved locally on the device and restored on next launch; the system prompt is refreshed during migration, null tool-call messages are hidden, and request context is bounded to recent messages and a character budget. A Clear History button removes it after confirmation.
 - Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information. Imported file bodies are not persisted by version 0.4.3 and later.
-- Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction with per-read user approval, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
+- Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction with per-read user approval, arithmetic calculator, device local time, browser opening with an explicit approval dialog, and real text-file export through Android’s system Save Document picker.\n- The Agent can create UTF-8 `.txt`, `.md`, `.csv`, `.tsv`, `.json`, `.html`, `.xml`, `.yaml`, `.log`, and supported source/configuration files. Exports are limited to 200 KB, use a validated filename/extension, and are written only after the user chooses a destination in the Android system picker. The tool reports success only after the selected URI has been written successfully. PDF, DOCX, and XLSX export are not included yet.
 - Web reads now disable automatic redirects and validate every redirect target before following it; hostnames are resolved and private, loopback, link-local, shared, documentation, multicast, and reserved IP ranges are rejected. Redirects are capped at five hops.
 - Model-generated search queries made while an imported file is attached require explicit user approval before being sent to the search provider.
 - Web responses are bounded to 250 KB and decode the declared HTTP charset or HTML meta charset before falling back to UTF-8. Text inside forms is retained while form tags are removed.
@@ -34,7 +34,7 @@ Kilo's live catalog marks the selected free model as potentially using prompts f
 This is an original Android Agent implementation inspired by common assistant workflows; it is **not a complete DSH-GO port or feature-equivalent clone**.
 
 Included now:
-- Multi-turn cloud chat with tool-call loop and automatic free-model failover (bounded to eight tool rounds, four tool requests per round, and twelve tool executions per user turn; malformed tool arguments are rejected).
+- Multi-turn cloud chat with tool-call loop, user-directed real text-file export, and automatic free-model failover (bounded to eight tool rounds, four tool requests per round, and twelve tool executions per user turn; malformed tool arguments are rejected).
 - Web search and public webpage reading.
 - Calculator and local device time.
 - Explicit user approval before launching an external browser URL.
@@ -51,7 +51,7 @@ Those capabilities require separate implementation, testing, Android permissions
 
 ## Build and delivery
 
-GitHub Actions runs deterministic JVM unit tests for IP ranges, DNS answers, redirects, GBK decoding, and safe HTML cleanup before assembling the Debug and unsigned Release APKs. The live provider diagnostic is explicitly non-gating because upstream free quotas can return HTTP 429; a successful build does not mean the upstream model or Agent tool-calling quota is available. Download the generated APK from the workflow run's Artifacts section.
+GitHub Actions runs deterministic JVM unit tests for IP ranges, DNS answers, redirects, GBK decoding, safe HTML cleanup, and generated-file name/type/size validation before assembling the Debug and unsigned Release APKs. Test result reports are uploaded separately for inspection. The live provider diagnostic is explicitly non-gating because upstream free quotas can return HTTP 429; a successful build does not mean the upstream model or Agent tool-calling quota is available. Download the generated APK from the workflow run's Artifacts section.
 
 For a local build with Android SDK installed:
 
