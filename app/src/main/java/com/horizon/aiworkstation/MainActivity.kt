@@ -56,7 +56,16 @@ class MainActivity : Activity() {
     private lateinit var fileButton: Button
     private lateinit var clearFilesButton: Button
     private val filePickerRequestCode = 4107
+    private val exportFilePickerRequestCode = 4108
     private val maxImportedBytes = 64 * 1024
+    private data class PendingExport(
+        val fileName: String,
+        val mimeType: String,
+        val content: String,
+        val latch: CountDownLatch,
+        @Volatile var result: String = "文件尚未保存。"
+    )
+    @Volatile private var pendingExport: PendingExport? = null
     private val pendingImportedContexts = mutableListOf<String>()
     private val pendingFileMetaPrefix = "[HORIZON_PENDING_FILE]\n"
     private val sentFileMetaPrefix = "[HORIZON_SENT_FILE]\n"
@@ -71,7 +80,10 @@ class MainActivity : Activity() {
         agentTools = AgentToolbox(
             context = this,
             onProgress = { label -> mainHandler.post { if (::status.isInitialized) status.text = label } },
-            requestApproval = { title, detail -> requestUserApproval(title, detail) }
+            requestApproval = { title, detail -> requestUserApproval(title, detail) },
+            exportTextFile = { fileName, mimeType, content ->
+                requestExportTextFile(fileName, mimeType, content)
+            }
         )
         loadConversation()
         buildScreen()
@@ -516,6 +528,10 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == exportFilePickerRequestCode) {
+            completeExportRequest(resultCode, data)
+            return
+        }
         if (requestCode != filePickerRequestCode || resultCode != RESULT_OK) return
         val uri = data?.data ?: return
         setBusy(true, "正在安全读取你选择的文本文件…")
@@ -976,6 +992,79 @@ class MainActivity : Activity() {
             }
         }
         return try { latch.await(90, TimeUnit.SECONDS) && approved } catch (_: InterruptedException) { false }
+    }
+
+    /**
+     * Opens Android's system Save Document picker. The Agent worker waits for the
+     * user's location choice and for the bytes to be written before receiving success.
+     */
+    private fun requestExportTextFile(fileName: String, mimeType: String, content: String): String {
+        if (!isAgentExportContentWithinLimit(content)) {
+            return "文件为空或超过 ${MAX_AGENT_EXPORT_BYTES / 1024} KB 上限，未保存。"
+        }
+        val request = PendingExport(fileName, mimeType, content, CountDownLatch(1))
+        mainHandler.post {
+            if (isFinishing || isDestroyed) {
+                request.result = "应用当前无法打开保存窗口，文件未保存。"
+                request.latch.countDown()
+                return@post
+            }
+            pendingExport = request
+            try {
+                status.text = "等待你选择文件保存位置…"
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = mimeType
+                    putExtra(Intent.EXTRA_TITLE, fileName)
+                    addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                }
+                startActivityForResult(intent, exportFilePickerRequestCode)
+            } catch (e: Exception) {
+                pendingExport = null
+                request.result = "无法打开系统保存窗口：${e.localizedMessage ?: e.javaClass.simpleName}"
+                request.latch.countDown()
+            }
+        }
+        return try {
+            if (request.latch.await(180, TimeUnit.SECONDS)) {
+                request.result
+            } else {
+                if (pendingExport === request) pendingExport = null
+                "等待保存位置超时，文件未确认保存。请重新发起导出。"
+            }
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            if (pendingExport === request) pendingExport = null
+            "文件保存请求已取消，未确认写入。"
+        }
+    }
+
+    private fun completeExportRequest(resultCode: Int, data: Intent?) {
+        val request = pendingExport ?: return
+        pendingExport = null
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            request.result = "你取消了文件保存，文件没有创建。"
+            request.latch.countDown()
+            return
+        }
+        Thread({
+            try {
+                val bytes = request.content.toByteArray(StandardCharsets.UTF_8)
+                contentResolver.openOutputStream(uri, "wt")?.use { output ->
+                    output.write(bytes)
+                    output.flush()
+                } ?: throw IllegalStateException("系统未能打开所选文件的写入流。")
+                request.result = "文件已成功写入你选择的位置：${request.fileName}（${bytes.size} 字节）。"
+            } catch (e: Exception) {
+                request.result = "文件写入失败：${e.localizedMessage ?: e.javaClass.simpleName}。未报告保存成功。"
+            } finally {
+                request.latch.countDown()
+            }
+        }, "horizon-document-export").apply {
+            isDaemon = true
+            start()
+        }
     }
 
     private fun addMessage(role: String, content: String) {
