@@ -6,11 +6,9 @@ import android.net.Uri
 import android.text.Html
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.URL
 import java.io.ByteArrayOutputStream
-import java.nio.charset.Charset
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -27,6 +25,13 @@ class AgentToolbox(
     private val onProgress: (String) -> Unit,
     private val requestApproval: (String, String) -> Boolean
 ) {
+    @Volatile private var turnHasAttachment: Boolean = false
+
+    /** Marks whether generated search terms may be based on an imported file. */
+    fun beginTurn(hasAttachment: Boolean) {
+        turnHasAttachment = hasAttachment
+    }
+
     fun definitions(): JSONArray {
         val tools = JSONArray()
         tools.put(tool(
@@ -91,6 +96,11 @@ class AgentToolbox(
 
     private fun searchWeb(query: String): String {
         if (query.isBlank()) return "搜索词不能为空。"
+        if (turnHasAttachment && !requestApproval(
+                "允许发送搜索词吗？",
+                "本轮包含你导入的文件。Agent 生成的搜索词可能包含文件中的信息，将发送给 DuckDuckGo：\n\n$query\n\n只有点击“允许”才会继续。"
+            )
+        ) return "用户未批准发送搜索词，已取消搜索。"
         onProgress("Agent 正在搜索网页：$query")
         val encoded = URLEncoder.encode(query, StandardCharsets.UTF_8.name())
         val html = httpGet("https://html.duckduckgo.com/html/?q=$encoded", 18000)
@@ -166,11 +176,9 @@ class AgentToolbox(
                     val location = connection.getHeaderField("Location")
                         ?: throw IllegalStateException("网页重定向缺少 Location。")
                     if (redirectCount == 5) throw IllegalStateException("网页重定向次数过多，已停止。")
-                    val next = URL(current, location)
-                    if (!isPublicHttpUrl(next.toString())) {
-                        throw IllegalStateException("网页重定向目标不是公开地址，已阻止。")
-                    }
-                    current = next
+                    val nextUrl = safePublicRedirectTarget(current.toString(), location)
+                        ?: throw IllegalStateException("网页重定向目标或其 DNS 地址不是公开地址，已阻止。")
+                    current = URL(nextUrl)
                     continue
                 }
                 if (code !in 200..299) {
@@ -191,15 +199,7 @@ class AgentToolbox(
                     }
                 }
                 val body = bytes.toByteArray()
-                val contentType = connection.contentType.orEmpty()
-                val headerCharset = Regex("(?i)charset\\s*=\\s*[\"']?([^;\"'\\s]+)")
-                    .find(contentType)?.groupValues?.getOrNull(1)
-                val sample = String(body, 0, minOf(body.size, 4096), StandardCharsets.ISO_8859_1)
-                val metaCharset = Regex("(?is)<meta[^>]+charset\\s*=\\s*[\"']?([^\\s\"'/>;]+)")
-                    .find(sample)?.groupValues?.getOrNull(1)
-                val charsetName = headerCharset ?: metaCharset ?: "UTF-8"
-                val charset = try { Charset.forName(charsetName) } catch (_: Exception) { StandardCharsets.UTF_8 }
-                return String(body, charset)
+                return decodeWebResponse(body, connection.contentType.orEmpty())
             } finally {
                 connection.disconnect()
             }
@@ -208,72 +208,12 @@ class AgentToolbox(
     }
 
     private fun cleanHtml(source: String): String {
-        val withoutActive = source
-            .replace(Regex("(?is)<(script|style|noscript|svg|iframe)[^>]*>.*?</\\1>"), " ")
-            .replace(Regex("(?is)</?form\\b[^>]*>"), " ")
-            .replace(Regex("(?is)<!--.*?-->"), " ")
+        val withoutActive = removeUnsafeHtmlMarkup(source)
         val decoded = Html.fromHtml(withoutActive, Html.FROM_HTML_MODE_COMPACT).toString()
         return decoded.replace(Regex("[\\t\\r\\n ]+"), " ").trim()
     }
 
-    private fun isPublicHttpUrl(value: String): Boolean {
-        return try {
-            if (value.length > 2048) return false
-            val url = URL(value)
-            val scheme = url.protocol.lowercase(Locale.ROOT)
-            val host = url.host.lowercase(Locale.ROOT).trimEnd('.').removePrefix("[").removeSuffix("]")
-            if (scheme != "http" && scheme != "https") return false
-            if (host.isBlank() || url.userInfo != null) return false
-            if (host == "localhost" || host.endsWith(".localhost") || host.endsWith(".local")) return false
-            if (host == "0.0.0.0") return false
-            val addresses = InetAddress.getAllByName(host)
-            addresses.isNotEmpty() && addresses.all { isPublicAddress(it) }
-        } catch (_: Exception) {
-            false
-        }
-    }
-
-    private fun isPublicAddress(address: InetAddress): Boolean {
-        if (address.isAnyLocalAddress || address.isLoopbackAddress ||
-            address.isLinkLocalAddress || address.isSiteLocalAddress ||
-            address.isMulticastAddress
-        ) return false
-        val bytes = address.address
-        if (bytes.size == 4) {
-            val a = bytes[0].toInt() and 0xFF
-            val b = bytes[1].toInt() and 0xFF
-            val c = bytes[2].toInt() and 0xFF
-            return when {
-                a == 0 || a == 10 || a == 127 || a >= 224 -> false
-                a == 100 && b in 64..127 -> false
-                a == 169 && b == 254 -> false
-                a == 172 && b in 16..31 -> false
-                a == 192 && (b == 0 || b == 168) -> false
-                a == 192 && b == 88 && c == 99 -> false
-                a == 198 && (b == 18 || b == 19 || b == 51) -> false
-                a == 203 && b == 0 && c == 113 -> false
-                else -> true
-            }
-        }
-        if (bytes.size == 16) {
-            val first = bytes[0].toInt() and 0xFF
-            val second = bytes[1].toInt() and 0xFF
-            if (first == 0xFC || first == 0xFD) return false
-            if (first == 0xFE && (second and 0xC0) == 0x80) return false
-            if (first == 0x20 && second == 0x01 &&
-                (bytes[2].toInt() and 0xFF) == 0x0D &&
-                (bytes[3].toInt() and 0xFF) == 0xB8
-            ) return false
-            if (first == 0x20 && second == 0x02) return false // 6to4 can embed private IPv4.
-            if (first == 0x00 && bytes.take(10).all { it == 0.toByte() } &&
-                bytes[10] == 0xFF.toByte() && bytes[11] == 0xFF.toByte()
-            ) {
-                val mapped = InetAddress.getByAddress(bytes.copyOfRange(12, 16))
-                return isPublicAddress(mapped)
-            }
-        }
-        return true
-    }
+    private fun isPublicHttpUrl(value: String): Boolean = isPublicNetworkUrl(value)
 
     private fun calculate(expression: String): String {
         return try {

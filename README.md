@@ -2,7 +2,7 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — web access safety and compatibility (0.6.0)
+## Current milestone — tested web access safety and compatibility (0.6.1)
 
 - Native Kotlin Android app, Android 8.0+ (API 26), with responsive chat bubbles and Android 15+ system-bar/IME insets handling.
 - Primary cloud model: Kilo Gateway `prime-intellect/intellect-4:free`.
@@ -14,6 +14,7 @@ Android-first AI workstation, built for use on an Android tablet.
 - Local chat history uses app-private storage but is not encrypted. Avoid saving sensitive information. Imported file bodies are not persisted by version 0.4.3 and later.
 - Agent tools currently included: public web search (DuckDuckGo HTML), public webpage text extraction with per-read user approval, arithmetic calculator, device local time, and browser opening with an explicit approval dialog.
 - Web reads now disable automatic redirects and validate every redirect target before following it; hostnames are resolved and private, loopback, link-local, shared, documentation, multicast, and reserved IP ranges are rejected. Redirects are capped at five hops.
+- Model-generated search queries made while an imported file is attached require explicit user approval before being sent to the search provider.
 - Web responses are bounded to 250 KB and decode the declared HTTP charset or HTML meta charset before falling back to UTF-8. Text inside forms is retained while form tags are removed.
 - DNS preflight is a defense-in-depth check, not a network-layer DNS pin; a hostile DNS operator may still attempt rebinding between validation and connection. Avoid opening untrusted sites and never attach confidential data to an Agent task.
 - Users can import a text/code file through the Android system document picker for read-only analysis. Only the user-selected file is read; common text/code extensions and text MIME types are accepted, strict UTF-8 decoding is used, and each file is capped at 64 KB. If the cap falls inside the final multi-byte UTF-8 character, only that incomplete trailing character is dropped; malformed bytes elsewhere are still rejected. No broad storage permission is requested.
@@ -50,7 +51,7 @@ Those capabilities require separate implementation, testing, Android permissions
 
 ## Build and delivery
 
-GitHub Actions runs on pushes to main and develop branches, pull requests to main, and manual dispatches. Download the generated APK from the workflow run's Artifacts section.
+GitHub Actions runs deterministic JVM unit tests for IP ranges, DNS answers, redirects, GBK decoding, and safe HTML cleanup before assembling the Debug and unsigned Release APKs. The live provider diagnostic is explicitly non-gating because upstream free quotas can return HTTP 429; a successful build does not mean the upstream model or Agent tool-calling quota is available. Download the generated APK from the workflow run's Artifacts section.
 
 For a local build with Android SDK installed:
 

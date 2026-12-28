@@ -564,6 +564,7 @@ class MainActivity : Activity() {
         input.setText("")
         val importedContextsForTurn = pendingImportedContexts.toList()
         pendingImportedContexts.clear()
+        agentTools.beginTurn(importedContextsForTurn.isNotEmpty())
         val currentPromptIndex = messages.length()
         messages.put(JSONObject().put("role", "user").put("content", prompt))
         saveConversation()

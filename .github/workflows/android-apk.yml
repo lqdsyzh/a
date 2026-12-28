@@ -32,7 +32,7 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Smoke test anonymous Kilo chat and Agent round trip
+      - name: Non-gating live provider diagnostic (HTTP 429 is an availability warning)
         continue-on-error: true
         shell: bash
         run: |
@@ -82,6 +82,8 @@ jobs:
           except Exception as exc:
               print("KILO_ANONYMOUS_SMOKE_NOT_CONFIRMED:", repr(exc))
           PY
+      - name: Run deterministic JVM safety and compatibility tests
+        run: gradle --no-daemon :app:testDebugUnitTest
       - name: Build debug and release APKs
         run: gradle --no-daemon :app:assembleDebug :app:assembleRelease
       - name: Upload APK artifacts
