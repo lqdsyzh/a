@@ -156,8 +156,8 @@ class AgentToolbox(
         val spec = normalizeAgentExportFileName(args.optString("filename"))
             ?: return "文件名无效或文件类型不受支持。请使用 .txt、.md、.csv、.json、.html、.xml 或支持的代码文件扩展名。"
         val content = args.optString("content", "")
-        if (!isAgentExportContentWithinLimit(content)) {
-            return "文件内容为空或超过 ${MAX_AGENT_EXPORT_BYTES / 1024} KB 上限，未创建文件。请精简内容后重试。"
+        if (!isAgentExportContentValid(content)) {
+            return "文件内容为空，未创建文件。"
         }
         onProgress("Agent 已生成文件内容，等待你选择保存位置：${spec.fileName}")
         return exportTextFile(spec.fileName, spec.mimeType, content)
