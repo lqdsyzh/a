@@ -44,4 +44,11 @@ class AgentExportTest {
         assertTrue(bytes.size > 200 * 1024)
         assertEquals(content, String(bytes, Charsets.UTF_8))
     }
+
+    @Test fun multipleChunksPreserveExactOrderAndUtf8Text() {
+        val output = java.io.ByteArrayOutputStream()
+        val chunks = listOf("第一部分：", "中文内容🌍", "\n第三部分。")
+        chunks.forEach { writeAgentExportContent(it, output) }
+        assertEquals(chunks.joinToString(""), String(output.toByteArray(), Charsets.UTF_8))
+    }
 }
