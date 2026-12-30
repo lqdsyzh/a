@@ -24,7 +24,10 @@ class AgentToolbox(
     private val context: Context,
     private val onProgress: (String) -> Unit,
     private val requestApproval: (String, String) -> Boolean,
-    private val exportTextFile: (String, String, String) -> String
+    private val exportTextFile: (String, String, String) -> String,
+    private val beginTextFileExport: (String, String) -> String,
+    private val appendTextFileChunk: (String, String) -> String,
+    private val finishTextFileExport: (String) -> String
 ) {
     @Volatile private var turnHasAttachment: Boolean = false
 
@@ -69,6 +72,27 @@ class AgentToolbox(
             arrayOf("filename", "content")
         ))
         tools.put(tool(
+            "begin_text_file",
+            "Start a large text file export in the Android system save picker. Returns a session_id after the user chooses the destination. Use append_text_file_chunk repeatedly in exact order for each subsequent content chunk, then call finish_text_file. Do not truncate large documents just to fit one response. Sessions survive across chat turns while the app remains running.",
+            objectOf("filename", "string", "A filename with a supported extension, e.g. report.md or data.csv."),
+            arrayOf("filename")
+        ))
+        val appendProperties = JSONObject()
+            .put("session_id", JSONObject().put("type", "string").put("description", "Session ID returned by begin_text_file."))
+            .put("content", JSONObject().put("type", "string").put("description", "The next sequential text chunk to append, without repeating earlier chunks."))
+        tools.put(tool(
+            "append_text_file_chunk",
+            "Append the next UTF-8 content chunk to an active text-file export session. No application-imposed chunk or file byte-size limit. Wait for a successful result before sending the next chunk. Preserve exact order and do not skip content.",
+            appendProperties,
+            arrayOf("session_id", "content")
+        ))
+        tools.put(tool(
+            "finish_text_file",
+            "Finish an active text-file export session after all content chunks have been written. This releases the in-memory session; it does not delete the saved file.",
+            objectOf("session_id", "string", "Session ID returned by begin_text_file."),
+            arrayOf("session_id")
+        ))
+        tools.put(tool(
             "open_url_in_browser",
             "Open a public web URL in the device browser. This always requires an explicit user approval dialog.",
             objectOf("url", "string", "Public HTTP or HTTPS URL to open."),
@@ -84,6 +108,9 @@ class AgentToolbox(
             "calculate" -> calculate(args.optString("expression").take(180))
             "get_current_time" -> getCurrentTime()
             "create_text_file" -> createTextFile(args)
+            "begin_text_file" -> beginTextFile(args)
+            "append_text_file_chunk" -> appendTextFileChunkTool(args)
+            "finish_text_file" -> finishTextFileTool(args)
             "open_url_in_browser" -> openInBrowser(args.optString("url"))
             else -> "拒绝执行未知工具：$name"
         }
@@ -150,6 +177,28 @@ class AgentToolbox(
         } catch (_: Exception) {
             raw
         }
+    }
+
+    private fun beginTextFile(args: JSONObject): String {
+        val spec = normalizeAgentExportFileName(args.optString("filename"))
+            ?: return "文件名无效或文件类型不受支持，未创建文件。"
+        onProgress("Agent 正在准备分段文件：${spec.fileName}")
+        return beginTextFileExport(spec.fileName, spec.mimeType)
+    }
+
+    private fun appendTextFileChunkTool(args: JSONObject): String {
+        val sessionId = args.optString("session_id").trim()
+        val content = args.optString("content", "")
+        if (sessionId.isBlank()) return "文件会话 ID 为空，无法追加内容。"
+        if (content.isEmpty()) return "追加内容为空，未写入。"
+        onProgress("Agent 正在向文件追加内容（${content.length} 个字符）…")
+        return appendTextFileChunk(sessionId, content)
+    }
+
+    private fun finishTextFileTool(args: JSONObject): String {
+        val sessionId = args.optString("session_id").trim()
+        if (sessionId.isBlank()) return "文件会话 ID 为空，无法结束会话。"
+        return finishTextFileExport(sessionId)
     }
 
     private fun createTextFile(args: JSONObject): String {
