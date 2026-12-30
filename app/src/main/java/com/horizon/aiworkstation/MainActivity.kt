@@ -1011,8 +1011,8 @@ class MainActivity : Activity() {
      * user's location choice and for the bytes to be written before receiving success.
      */
     private fun requestExportTextFile(fileName: String, mimeType: String, content: String): String {
-        if (!isAgentExportContentWithinLimit(content)) {
-            return "文件为空或超过 ${MAX_AGENT_EXPORT_BYTES / 1024} KB 上限，未保存。"
+        if (!isAgentExportContentValid(content)) {
+            return "文件内容为空，未保存。"
         }
         val request = PendingExport(fileName, mimeType, content, CountDownLatch(1))
         mainHandler.post {
@@ -1062,12 +1062,12 @@ class MainActivity : Activity() {
         }
         Thread({
             try {
-                val bytes = request.content.toByteArray(StandardCharsets.UTF_8)
-                contentResolver.openOutputStream(uri, "wt")?.use { output ->
-                    output.write(bytes)
-                    output.flush()
-                } ?: throw IllegalStateException("系统未能打开所选文件的写入流。")
-                request.result = "文件已成功写入你选择的位置：${request.fileName}（${bytes.size} 字节）。"
+                val output = contentResolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("系统未能打开所选文件的写入流。")
+                java.io.OutputStreamWriter(output, StandardCharsets.UTF_8).use { writer ->
+                    writer.write(request.content)
+                }
+                request.result = "文件已成功写入你选择的位置：${request.fileName}。"
             } catch (e: Exception) {
                 request.result = "文件写入失败：${e.localizedMessage ?: e.javaClass.simpleName}。未报告保存成功。"
             } finally {
