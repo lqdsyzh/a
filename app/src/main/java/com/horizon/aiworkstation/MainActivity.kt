@@ -710,7 +710,7 @@ class MainActivity : Activity() {
         importedContexts: List<String>,
         currentPromptIndex: Int
     ): Pair<Boolean, String> {
-        val maxToolRounds = if (agentEnabled) 8 else 0
+        val maxToolRounds = if (agentEnabled) 12 else 0
         val maxToolCallsPerRound = 4
         val maxToolCallsPerTurn = 12
         var totalToolCalls = 0
@@ -791,7 +791,7 @@ class MainActivity : Activity() {
                 val content = if (assistantMessage.isNull("content")) "" else assistantMessage.optString("content", "")
                 return Pair(true, content.ifBlank { "当前模型尝试调用工具，但 Agent 模式已关闭。" })
             }
-            if (round == maxToolRounds) return Pair(true, "我已达到本次 Agent 的工具调用上限。请把任务拆成更小的步骤后继续。")
+            if (round == maxToolRounds) return Pair(true, "本轮 Agent 工具轮次已用完，当前任务可能尚未完成。若正在生成分段文件，请回复“继续写入”；只要应用进程仍运行，我会尝试使用聊天记录中的 session_id 继续追加，不会把未完成文件报告为完整。")
             messages.put(JSONObject()
                 .put("role", "assistant")
                 .put("content", if (assistantMessage.isNull("content")) JSONObject.NULL else assistantMessage.opt("content"))
