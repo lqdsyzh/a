@@ -1,5 +1,9 @@
 package com.horizon.aiworkstation
 
+import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.nio.charset.StandardCharsets
+
 internal data class AgentExportSpec(
     val fileName: String,
     val mimeType: String
@@ -31,3 +35,10 @@ internal fun normalizeAgentExportFileName(rawName: String): AgentExportSpec? {
 
 /** No app-imposed file-size limit; empty content is still rejected. */
 internal fun isAgentExportContentValid(content: String): Boolean = content.isNotBlank()
+
+/** Stream UTF-8 characters to the selected destination without copying the whole file to a byte array. */
+internal fun writeAgentExportContent(content: String, output: OutputStream) {
+    OutputStreamWriter(output, StandardCharsets.UTF_8).use { writer ->
+        writer.write(content)
+    }
+}
