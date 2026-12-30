@@ -25,9 +25,14 @@ class AgentExportTest {
         assertNull(normalizeAgentExportFileName("bad\nname.txt"))
     }
 
-    @Test fun enforcesUtf8ByteLimitRatherThanCharacterCount() {
-        assertTrue(isAgentExportContentWithinLimit("完成".repeat(20)))
-        assertFalse(isAgentExportContentWithinLimit("中".repeat(MAX_AGENT_EXPORT_BYTES / 3 + 1)))
-        assertFalse(isAgentExportContentWithinLimit(""))
+    @Test fun acceptsContentLargerThanTheFormer200KbLimit() {
+        val content = "中".repeat(100_000)
+        assertTrue(content.toByteArray(Charsets.UTF_8).size > 200 * 1024)
+        assertTrue(isAgentExportContentValid(content))
+    }
+
+    @Test fun rejectsBlankExportContent() {
+        assertFalse(isAgentExportContentValid(""))
+        assertFalse(isAgentExportContentValid("   "))
     }
 }
