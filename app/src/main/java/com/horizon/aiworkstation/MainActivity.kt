@@ -889,6 +889,17 @@ class MainActivity : Activity() {
         val result = JSONArray()
         if (messages.length() == 0) return result
         result.put(systemMessage())
+        val activeSessions = exportFileSessions.entries
+            .sortedBy { it.value.fileName.lowercase() }
+            .joinToString("\\n") { entry ->
+                "文件名：${entry.value.fileName}；session_id：${entry.key}；已写入的历史分段不要重复追加。"
+            }
+        if (activeSessions.isNotBlank()) {
+            result.put(JSONObject()
+                .put("role", "system")
+                .put("content", "当前仍有效的分段文件导出会话（仅当用户继续当前文件任务时使用）：\\n$activeSessions\\n请在所有剩余内容写完后调用 finish_text_file。")
+            )
+        }
 
         // Keep the most recent 24 chat/tool messages, but never begin in the
         // middle of a tool-call exchange.
