@@ -35,4 +35,13 @@ class AgentExportTest {
         assertFalse(isAgentExportContentValid(""))
         assertFalse(isAgentExportContentValid("   "))
     }
+
+    @Test fun streamsLargeUtf8ContentWithoutFormerSizeLimit() {
+        val content = "平板 Agent 文件导出测试。".repeat(30_000)
+        val output = java.io.ByteArrayOutputStream()
+        writeAgentExportContent(content, output)
+        val bytes = output.toByteArray()
+        assertTrue(bytes.size > 200 * 1024)
+        assertEquals(content, String(bytes, Charsets.UTF_8))
+    }
 }
