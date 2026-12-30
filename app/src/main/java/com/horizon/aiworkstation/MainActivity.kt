@@ -795,7 +795,7 @@ class MainActivity : Activity() {
             messages.put(JSONObject()
                 .put("role", "assistant")
                 .put("content", if (assistantMessage.isNull("content")) JSONObject.NULL else assistantMessage.opt("content"))
-                .put("tool_calls", toolCalls))
+                .put("tool_calls", compactToolCallsForHistory(toolCalls)))
             val visiblePlan = if (assistantMessage.isNull("content")) "" else assistantMessage.optString("content", "").trim()
             if (visiblePlan.isNotBlank() && visiblePlan != "null") {
                 mainHandler.post { addActivity("执行计划 · $visiblePlan") }
@@ -847,6 +847,39 @@ class MainActivity : Activity() {
             saveConversation()
         }
         return Pair(true, "任务已完成。")
+    }
+
+    /**
+     * Do not duplicate generated document bodies inside SharedPreferences or every
+     * subsequent model request. Preserve tool IDs and compact arguments so the
+     * assistant/tool-call protocol remains valid while the actual bytes stay in SAF.
+     */
+    private fun compactToolCallsForHistory(toolCalls: JSONArray): JSONArray {
+        val compacted = JSONArray()
+        for (index in 0 until toolCalls.length()) {
+            val original = toolCalls.optJSONObject(index) ?: continue
+            val copy = JSONObject(original.toString())
+            val function = copy.optJSONObject("function")
+            val name = function?.optString("name").orEmpty()
+            if (function != null && name in setOf("create_text_file", "append_text_file_chunk")) {
+                val args = try {
+                    JSONObject(function.optString("arguments", "{}"))
+                } catch (_: Exception) {
+                    JSONObject()
+                }
+                val contentLength = args.optString("content", "").length
+                val compactArgs = JSONObject()
+                if (name == "create_text_file") {
+                    compactArgs.put("filename", args.optString("filename", ""))
+                } else {
+                    compactArgs.put("session_id", args.optString("session_id", ""))
+                }
+                compactArgs.put("content", "[文件正文已从本地聊天历史省略；原始字符数：$contentLength]")
+                function.put("arguments", compactArgs.toString())
+            }
+            compacted.put(copy)
+        }
+        return compacted
     }
 
     private fun buildBoundedRequestConversation(
