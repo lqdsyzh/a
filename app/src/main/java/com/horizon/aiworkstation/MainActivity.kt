@@ -668,8 +668,8 @@ val metadata = pendingFileMetaPrefix +
                 for (chunk in chunks) {
                     mainHandler.post {
                         if (::status.isInitialized) {
-                            status.text = "正在完整分析附件 \${attachmentIndex + 1}/\${importedContexts.size} · 分块 \${chunk.index}/\${chunk.total}"
-                            addActivity("文件分析 · 附件 \${attachmentIndex + 1}，分块 \${chunk.index}/\${chunk.total}")
+                            status.text = "正在完整分析附件 ${attachmentIndex + 1}/${importedContexts.size} · 分块 ${chunk.index}/${chunk.total}"
+                            addActivity("文件分析 · 附件 ${attachmentIndex + 1}，分块 ${chunk.index}/${chunk.total}")
                         }
                     }
                     val userTask = messages.optJSONObject(currentPromptIndex)?.optString("content").orEmpty()
