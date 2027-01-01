@@ -1078,13 +1078,13 @@ class MainActivity : Activity() {
         result.put(systemMessage())
         val activeSessions = exportFileSessions.entries
             .sortedBy { it.value.fileName.lowercase() }
-            .joinToString("\\n") { entry ->
+            .joinToString("\n") { entry ->
                 "文件名：${entry.value.fileName}；session_id：${entry.key}；已写入的历史分段不要重复追加。"
             }
         if (activeSessions.isNotBlank()) {
             result.put(JSONObject()
                 .put("role", "system")
-                .put("content", "当前仍有效的分段文件导出会话（仅当用户继续当前文件任务时使用）：\\n$activeSessions\\n请在所有剩余内容写完后调用 finish_text_file。")
+                .put("content", "当前仍有效的分段文件导出会话（仅当用户继续当前文件任务时使用）：\n$activeSessions\n请在所有剩余内容写完后调用 finish_text_file。")
             )
         }
 
