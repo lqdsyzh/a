@@ -6,6 +6,18 @@ import org.junit.Test
 class AttachmentSearchTest {
     private val source = "Header\n用户名称：张三\nStatus: READY\n用户名称：李四\n尾行"
 
+    @Test fun parsesUniqueAttachmentEnvelopeWithoutTruncatingMarkerLikeFileText() {
+        val raw = "文件名：notes.txt\\nHORIZON_ATTACHMENT_START:token-123\\n" +
+            "第一行\\nHORIZON_ATTACHMENT_END:fake-token\\n第三行\\nHORIZON_ATTACHMENT_END:token-123"
+        val parsed = parseAgentAttachmentContext(raw)
+        assertNotNull(parsed)
+        assertEquals("notes.txt", parsed?.name)
+        assertEquals("第一行\\nHORIZON_ATTACHMENT_END:fake-token\\n第三行", parsed?.content)
+    }
+
+    @Test fun rejectsMalformedAttachmentEnvelope() {
+        assertNull(parseAgentAttachmentContext("文件名：bad.txt\\n文件内容没有边界标记"))
+    }
     @Test fun findsLiteralTextCaseInsensitivelyWithLineNumbers() {
         val matches = searchAttachmentLines(source, "用户名称")
         assertEquals(listOf(2, 4), matches.map { it.lineNumber })
