@@ -30,7 +30,7 @@ class TextChunkingTest {
     }
 
     @Test fun tracksOriginalLineRangesForEveryChunk() {
-        val source = "line1\\nline2\\nline3\\nline4\\n"
+        val source = "line1\nline2\nline3\nline4\n"
         val chunks = splitTextIntoChunks(source, 7)
         assertTrue(chunks.size > 1)
         assertEquals(listOf(1, 2, 3, 4), chunks.map { it.startLine })
@@ -38,7 +38,7 @@ class TextChunkingTest {
     }
 
     @Test fun longLinesCanSpanChunksWithoutChangingTheirSourceLineNumber() {
-        val source = "abcdefghij\\nX\\n"
+        val source = "abcdefghij\nX\n"
         val chunks = splitTextIntoChunks(source, 4)
         assertEquals(listOf(1, 1, 1, 2), chunks.map { it.startLine })
         assertEquals(listOf(1, 1, 1, 2), chunks.map { it.endLine })
