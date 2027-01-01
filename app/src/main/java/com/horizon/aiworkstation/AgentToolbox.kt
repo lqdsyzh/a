@@ -30,9 +30,11 @@ class AgentToolbox(
     private val finishTextFileExport: (String) -> String
 ) {
     @Volatile private var turnAttachments: List<AgentAttachment> = emptyList()
+    @Volatile private var turnIncludesAttachment: Boolean = false
 
     /** Stores only user-selected attachments for local, read-only Agent tools. */
     fun beginTurn(attachmentContexts: List<String>) {
+        turnIncludesAttachment = attachmentContexts.isNotEmpty()
         turnAttachments = attachmentContexts.mapNotNull { parseAgentAttachmentContext(it) }
     }
     fun definitions(): JSONArray {
@@ -211,7 +213,7 @@ class AgentToolbox(
     }
     private fun searchWeb(query: String): String {
         if (query.isBlank()) return "搜索词不能为空。"
-        if (turnAttachments.isNotEmpty() && !requestApproval(
+        if (turnIncludesAttachment && !requestApproval(
                 "允许发送搜索词吗？",
                 "本轮包含你导入的文件。Agent 生成的搜索词可能包含文件中的信息，将发送给 DuckDuckGo：\n\n$query\n\n只有点击“允许”才会继续。"
             )
