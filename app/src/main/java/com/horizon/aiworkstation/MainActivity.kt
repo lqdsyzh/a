@@ -582,6 +582,7 @@ class MainActivity : Activity() {
             mainHandler.post {
                 if (result.first) {
                     importedContextsForTurn.forEach { attachmentAnalysisProgress.remove(it) }
+                    agentTools.beginTurn(emptyList())
                     markPendingAttachmentsSent()
                     messages.put(JSONObject().put("role", "assistant").put("content", result.second))
                     addMessage("assistant", result.second)
@@ -591,7 +592,12 @@ class MainActivity : Activity() {
                     if (importedContextsForTurn.isNotEmpty()) {
                         pendingImportedContexts.addAll(0, importedContextsForTurn)
                     }
-                    addMessage("assistant", "任务尚未完成：${result.second}\n\n请检查网络或稍后重试。待发送文件内容仍暂存在内存中，可以重试。")
+                    val retryHint = if (importedContextsForTurn.isNotEmpty()) {
+                        "待发送附件与已经完成的分块分析进度仍保留在内存中。"
+                    } else {
+                        "你可以回复“继续”让 Agent 接着处理。"
+                    }
+                    addMessage("assistant", "任务尚未完成：${result.second}\\n\\n" + retryHint)
                     status.text = "Agent 任务未完成 · 可继续"
                 }
                 setBusy(false, status.text.toString())
