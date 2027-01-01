@@ -2,7 +2,7 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — real Agent document export (0.7.0)
+## Current milestone — large-file import and chunk analysis (0.7.2)
 
 - Native Kotlin Android app, Android 8.0+ (API 26), with responsive chat bubbles and Android 15+ system-bar/IME insets handling.
 - Primary cloud model: Kilo Gateway `prime-intellect/intellect-4:free`.
@@ -17,11 +17,11 @@ Android-first AI workstation, built for use on an Android tablet.
 - Model-generated search queries made while an imported file is attached require explicit user approval before being sent to the search provider.
 - Web responses are bounded to 250 KB and decode the declared HTTP charset or HTML meta charset before falling back to UTF-8. Text inside forms is retained while form tags are removed.
 - DNS preflight is a defense-in-depth check, not a network-layer DNS pin; a hostile DNS operator may still attempt rebinding between validation and connection. Avoid opening untrusted sites and never attach confidential data to an Agent task.
-- Users can import a text/code file through the Android system document picker for read-only analysis. Only the user-selected file is read; common text/code extensions and text MIME types are accepted, strict UTF-8 decoding is used, and each file is capped at 64 KB. If the cap falls inside the final multi-byte UTF-8 character, only that incomplete trailing character is dropped; malformed bytes elsewhere are still rejected. No broad storage permission is requested.
+- Users can import a text/code file through the Android system document picker for read-only analysis. Only the user-selected file is read; common text/code extensions and text MIME types are accepted, and strict UTF-8 decoding is used with no application-imposed byte-size cap. Large inputs are split into contiguous 8,000-character ranges without copying the entire file into a second collection. For attachments larger than 12,000 characters, the Agent sends every range sequentially for model-assisted analysis, maintains a running summary, then uses that summary for the user's actual task. Import remains limited by device memory, model request limits, model availability, and time; model summaries are not a verbatim substitute for the original file. Malformed UTF-8 and binary NUL bytes are rejected. No broad storage permission is requested.
 - Imported file bodies are held only in memory and inserted into requests for the next Agent task; they are not saved to chat history. After a successful task the in-memory body is discarded. If a request fails, the attachment remains in memory for retry; restarting the app discards it. A button can clear pending attachments manually. Chat history stores only attachment metadata. On upgrade, legacy file bodies from earlier versions are removed from saved conversation history.
-- The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. The tool loop is bounded to eight rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
+- The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. The tool loop is bounded to twelve rounds per user turn. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
-- The 0.7.0 Debug build uses the separate package ID `com.horizon.aiworkstation.agentpreview` and the app label “Horizon AI Agent 0.7 Preview”, so it can be installed alongside the older `.debug` build without uninstalling it. Local chat history is not migrated automatically. CI caches the preview debug signing key for repeatable updates on this branch.\n- GitHub Actions builds debug and unsigned release APK artifacts.
+- The 0.7.2 Debug build uses the separate package ID `com.horizon.aiworkstation.agentpreview` and the app label “Horizon AI Agent 0.7.2 Preview”, so it can be installed alongside the older `.debug` build without uninstalling it. Local chat history is not migrated automatically. CI caches the preview debug signing key for repeatable updates on this branch.\n- GitHub Actions builds debug and unsigned release APK artifacts.
 
 ## Cloud model and privacy limitations
 
@@ -34,7 +34,7 @@ Kilo's live catalog marks the selected free model as potentially using prompts f
 This is an original Android Agent implementation inspired by common assistant workflows; it is **not a complete DSH-GO port or feature-equivalent clone**.
 
 Included now:
-- Multi-turn cloud chat with tool-call loop, user-directed real text-file export, and automatic free-model failover (bounded to eight tool rounds, four tool requests per round, and twelve tool executions per user turn; malformed tool arguments are rejected).
+- Multi-turn cloud chat with tool-call loop, user-directed real text-file export, and automatic free-model failover (bounded to twelve tool rounds, four tool requests per round, and twelve tool executions per user turn; malformed tool arguments are rejected).
 - Web search and public webpage reading.
 - Calculator and local device time.
 - Explicit user approval before launching an external browser URL.
