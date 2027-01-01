@@ -176,7 +176,7 @@ class MainActivity : Activity() {
         ).apply { topMargin = dp(8) })
 
         fileButton = Button(this).apply {
-            text = "导入文件（只读）"
+            text = "导入多个文件（只读）"
             setTextColor(primaryText)
             setBackgroundColor(Color.rgb(54, 75, 105))
             setOnClickListener { confirmImportTextFile() }
@@ -429,7 +429,7 @@ class MainActivity : Activity() {
         AlertDialog.Builder(this)
             .setTitle("只读导入文本文件")
             .setMessage(
-                "你将通过 Android 系统文件选择器主动选择一个文本或代码文件。应用只读取所选文件，不会修改或删除原文件。\n\n" +
+                "你将通过 Android 系统文件选择器主动选择一个或多个文本或代码文件。应用只读取所选文件，不会修改或删除原文件。\n\n" +
                     "文件正文只在内存中临时保留，并用于下一轮 Agent 任务；成功完成后自动清除。你也可以手动清除待发送附件。应用重启后，未发送的文件正文会丢弃，聊天记录只保留文件名和状态，不保存正文。文件导入不设应用层字节数上限，但超大文件仍受设备内存、模型上下文和云端请求额度限制。聊天文字记录未加密；云端模型服务会处理发送的内容，请勿导入密码、验证码、证件、支付信息或其他敏感资料。"
             )
             .setNegativeButton("取消", null)
