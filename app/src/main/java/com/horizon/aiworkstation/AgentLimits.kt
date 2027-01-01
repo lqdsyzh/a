@@ -9,6 +9,12 @@ internal object AgentLimits {
     fun requiresAnotherTurn(round: Int, assistantReturnedToolCalls: Boolean): Boolean =
         assistantReturnedToolCalls && round >= MAX_TOOL_ROUNDS
 
+    fun candidateOrder(candidateCount: Int, preferredIndex: Int): List<Int> {
+        if (candidateCount <= 0) return emptyList()
+        val start = preferredIndex.coerceIn(0, candidateCount - 1)
+        return (start until candidateCount).toList() + (0 until start).toList()
+    }
+
     fun canExecuteTool(callIndexInResponse: Int, completedCallsThisTurn: Int): Boolean =
         callIndexInResponse in 0 until MAX_TOOL_CALLS_PER_ROUND &&
             completedCallsThisTurn < MAX_TOOL_CALLS_PER_TURN
