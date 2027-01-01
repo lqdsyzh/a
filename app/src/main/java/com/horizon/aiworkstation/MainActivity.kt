@@ -560,8 +560,8 @@ val metadata = pendingFileMetaPrefix +
                     if (importedContextsForTurn.isNotEmpty()) {
                         pendingImportedContexts.addAll(0, importedContextsForTurn)
                     }
-                    addMessage("assistant", "暂时无法完成请求：${result.second}\n\n请检查网络或稍后重试。待发送文件内容仍暂存在内存中，可以重试。")
-                    status.text = "云端服务暂时不可用"
+                    addMessage("assistant", "任务尚未完成：${result.second}\n\n请检查网络或稍后重试。待发送文件内容仍暂存在内存中，可以重试。")
+                    status.text = "Agent 任务未完成 · 可继续"
                 }
                 setBusy(false, status.text.toString())
                 updatePendingFileButton()
@@ -807,7 +807,7 @@ val metadata = pendingFileMetaPrefix +
                 val content = if (assistantMessage.isNull("content")) "" else assistantMessage.optString("content", "")
                 return Pair(true, content.ifBlank { "当前模型尝试调用工具，但 Agent 模式已关闭。" })
             }
-            if (round == maxToolRounds) return Pair(true, "本轮 Agent 工具轮次已用完，当前任务可能尚未完成。若正在生成分段文件，请回复“继续写入”；只要应用进程仍运行，我会尝试使用聊天记录中的 session_id 继续追加，不会把未完成文件报告为完整。")
+            if (round == maxToolRounds) return Pair(false, "Agent 工具执行轮次已达到本轮上限，任务尚未完成。请回复“继续”，我会在保留附件和分块分析进度的情况下继续处理；未完成的文件导出也不会被报告为成功。")
             messages.put(JSONObject()
                 .put("role", "assistant")
                 .put("content", if (assistantMessage.isNull("content")) JSONObject.NULL else assistantMessage.opt("content"))
