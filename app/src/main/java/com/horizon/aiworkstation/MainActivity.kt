@@ -700,14 +700,36 @@ val metadata = pendingFileMetaPrefix +
                     }
 
                     var chunkResponse: CompletionResult? = null
-                    for (candidateIndex in candidates.indices) {
+                    val candidateOrder = candidates.indices.drop(modelIndex) + candidates.indices.take(modelIndex)
+                    for (candidateIndex in candidateOrder) {
                         val candidate = candidates[candidateIndex]
-                        val attempt = requestKiloCompletion(
+                        var attempt = requestKiloCompletion(
                             candidate,
                             emptyList(),
                             currentPromptIndex,
                             attachmentChunkPrompt = chunkPrompt
                         )
+                        if (!attempt.success && attempt.httpCode == 429 &&
+                            attempt.retryAfterSeconds in 1..5
+                        ) {
+                            mainHandler.post {
+                                if (::status.isInitialized) {
+                                    status.text = "分块遇到限流，等待 " + attempt.retryAfterSeconds + " 秒后重试…"
+                                }
+                            }
+                            try {
+                                Thread.sleep(attempt.retryAfterSeconds * 1000L)
+                            } catch (_: InterruptedException) {
+                                Thread.currentThread().interrupt()
+                                return Pair(false, "附件分块分析已中断，已保留已完成的分块进度。")
+                            }
+                            attempt = requestKiloCompletion(
+                                candidate,
+                                emptyList(),
+                                currentPromptIndex,
+                                attachmentChunkPrompt = chunkPrompt
+                            )
+                        }
                         if (attempt.success) {
                             modelIndex = candidateIndex
                             activeModelId = candidate.id
