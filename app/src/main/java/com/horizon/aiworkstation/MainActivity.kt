@@ -321,7 +321,23 @@ class MainActivity : Activity() {
 
     private fun saveConversation() {
         try {
-            preferences.edit().putString("conversation_json", messages.toString()).apply()
+            val persistedMessages = JSONArray()
+            for (index in 0 until messages.length()) {
+                val item = messages.optJSONObject(index)
+                if (item != null && item.optString("role") == "tool") {
+                    val toolName = item.optString("tool_name")
+                    if (toolName == "search_attachments" || toolName == "read_attachment_lines") {
+                        val redacted = JSONObject(item.toString()).put(
+                            "content",
+                            redactToolContentForHistory(toolName, item.optString("content", ""))
+                        )
+                        persistedMessages.put(redacted)
+                        continue
+                    }
+                }
+                persistedMessages.put(messages.get(index))
+            }
+            preferences.edit().putString("conversation_json", persistedMessages.toString()).apply()
         } catch (_: Exception) {
             if (::status.isInitialized) status.text = "本地记录保存失败（存储空间可能不足）"
         }
@@ -917,6 +933,7 @@ class MainActivity : Activity() {
                     JSONObject()
                         .put("role", "tool")
                         .put("tool_call_id", callId)
+                        .put("tool_name", name)
                         .put("content", result.take(12000))
                 )
             }
