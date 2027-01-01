@@ -69,6 +69,12 @@ class MainActivity : Activity() {
     @Volatile private var pendingExport: PendingExport? = null
     private val exportFileSessions = ConcurrentHashMap<String, ExportSession>()
     private val pendingImportedContexts = mutableListOf<String>()
+    private data class AttachmentAnalysisProgress(
+        var nextChunkIndex: Int = 0,
+        var runningSummary: String = "",
+        var complete: Boolean = false
+    )
+    private val attachmentAnalysisProgress = ConcurrentHashMap<String, AttachmentAnalysisProgress>()
     private val pendingFileMetaPrefix = "[HORIZON_PENDING_FILE]\n"
     private val sentFileMetaPrefix = "[HORIZON_SENT_FILE]\n"
     private val expiredFileMetaPrefix = "[HORIZON_EXPIRED_FILE]\n"
@@ -353,6 +359,7 @@ class MainActivity : Activity() {
     }
 
     private fun clearPendingFilesNow() {
+        pendingImportedContexts.forEach { attachmentAnalysisProgress.remove(it) }
         pendingImportedContexts.clear()
         for (index in messages.length() - 1 downTo 1) {
             val item = messages.optJSONObject(index) ?: continue
@@ -543,6 +550,7 @@ val metadata = pendingFileMetaPrefix +
             val result = runAgentTurn(importedContextsForTurn, currentPromptIndex)
             mainHandler.post {
                 if (result.first) {
+                    importedContextsForTurn.forEach { attachmentAnalysisProgress.remove(it) }
                     markPendingAttachmentsSent()
                     messages.put(JSONObject().put("role", "assistant").put("content", result.second))
                     addMessage("assistant", result.second)
@@ -664,8 +672,9 @@ val metadata = pendingFileMetaPrefix +
             val attachmentSummaries = ArrayList<String>()
             for ((attachmentIndex, attachment) in importedContexts.withIndex()) {
                 val chunks = splitTextIntoChunks(attachment)
-                var runningSummary = ""
-                for (chunk in chunks) {
+                val progress = attachmentAnalysisProgress.getOrPut(attachment) { AttachmentAnalysisProgress() }
+                for (chunkPosition in progress.nextChunkIndex until chunks.size) {
+                    val chunk = chunks[chunkPosition]
                     mainHandler.post {
                         if (::status.isInitialized) {
                             status.text = "正在完整分析附件 ${attachmentIndex + 1}/${importedContexts.size} · 分块 ${chunk.index}/${chunk.total}"
@@ -678,8 +687,8 @@ val metadata = pendingFileMetaPrefix +
                         append("\n用户的最终任务：").append(userTask.take(2_000))
                         append("\n当前正在处理第 ").append(chunk.index).append("/").append(chunk.total).append(" 个连续分块。")
                         append("\n请结合此前累计摘要与本分块原文，更新一份紧凑但信息密度高的累计摘要。保留关键事实、数字、日期、名称、定义、条件、表格关系、异常和矛盾信息；不要编造或把推测写成事实。对用户任务要求的可计数项目，尽可能保留分块内的精确计数与依据。")
-                        if (runningSummary.isNotBlank()) {
-                            append("\n此前累计摘要：\n").append(runningSummary)
+                        if (progress.runningSummary.isNotBlank()) {
+                            append("\n此前累计摘要：\n").append(progress.runningSummary)
                         }
                         append("\n本分块原文开始：\n").append(attachment.substring(chunk.start, chunk.endExclusive))
                         append("\n本分块原文结束。只返回更新后的累计摘要，不要回答用户最终问题。摘要目标不超过 5,000 个字符。")
@@ -711,10 +720,12 @@ val metadata = pendingFileMetaPrefix +
                     if (updatedSummary.isBlank()) {
                         return Pair(false, "模型没有返回第 " + chunk.index + "/" + chunk.total + " 块的分析摘要，附件尚未完整分析。")
                     }
-                    runningSummary = updatedSummary.take(7_000)
+                    progress.runningSummary = updatedSummary.take(7_000)
+                    progress.nextChunkIndex = chunk.index
                 }
+                progress.complete = true
                 attachmentSummaries.add(
-                    "附件 " + (attachmentIndex + 1) + " 已完成全部 " + chunks.size + " 个原文分块的顺序分析。以下为模型累计整理的摘要，不是原文逐字副本：\n" + runningSummary
+                    "附件 " + (attachmentIndex + 1) + " 已完成全部 " + chunks.size + " 个原文分块的顺序分析。以下为模型累计整理的摘要，不是原文逐字副本：\n" + progress.runningSummary
                 )
             }
             contextsForModel = attachmentSummaries
