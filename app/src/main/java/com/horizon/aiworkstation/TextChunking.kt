@@ -1,20 +1,23 @@
 package com.horizon.aiworkstation
 
+/** A half-open range into the original String; no chunk-sized copies are retained. */
 internal data class TextChunk(
     val index: Int,
     val total: Int,
-    val content: String
+    val start: Int,
+    val endExclusive: Int
 )
 
 /**
- * Splits text into contiguous chunks. Every original character appears exactly
- * once and in the original order; line breaks are kept with the preceding chunk.
+ * Splits text into contiguous ranges. Every original character appears exactly
+ * once and in the original order; line breaks stay with the preceding chunk.
+ * The returned list stores offsets only, not copies of the file contents.
  */
 internal fun splitTextIntoChunks(text: String, maxChars: Int = 8_000): List<TextChunk> {
     require(maxChars > 0) { "maxChars must be positive" }
     if (text.isEmpty()) return emptyList()
 
-    val pieces = ArrayList<String>()
+    val ranges = ArrayList<IntRange>()
     var start = 0
     while (start < text.length) {
         var end = minOf(start + maxChars, text.length)
@@ -25,11 +28,11 @@ internal fun splitTextIntoChunks(text: String, maxChars: Int = 8_000): List<Text
             }
         }
         if (end <= start) end = minOf(start + maxChars, text.length)
-        pieces.add(text.substring(start, end))
+        ranges.add(start until end)
         start = end
     }
 
-    return pieces.mapIndexed { index, piece ->
-        TextChunk(index = index + 1, total = pieces.size, content = piece)
+    return ranges.mapIndexed { index, range ->
+        TextChunk(index = index + 1, total = ranges.size, start = range.first, endExclusive = range.last + 1)
     }
 }
