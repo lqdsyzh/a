@@ -1111,6 +1111,9 @@ class MainActivity : Activity() {
             }
 
             val copy = JSONObject(original.toString())
+            if (isLocalToolStorageField(copy.optString("role"), "tool_name")) {
+                copy.remove("tool_name")
+            }
             if (!copy.isNull("content")) {
                 val content = copy.optString("content", "")
                 val perMessageLimit = if (copy.optString("role") == "tool") 4_000 else 8_000
