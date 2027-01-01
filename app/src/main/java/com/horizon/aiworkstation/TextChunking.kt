@@ -26,8 +26,17 @@ internal fun splitTextIntoChunks(text: String, maxChars: Int = 8_000): List<Text
             if (newline >= start + maxChars / 2) {
                 end = newline + 1
             }
+            // Never split a UTF-16 surrogate pair (for example an emoji).
+            if (end > start && Character.isHighSurrogate(text[end - 1]) &&
+                Character.isLowSurrogate(text[end])
+            ) {
+                end--
+            }
         }
-        if (end <= start) end = minOf(start + maxChars, text.length)
+        if (end <= start) {
+            // A single Unicode code point can require two UTF-16 code units.
+            end = minOf(start + maxOf(maxChars, 2), text.length)
+        }
         ranges.add(start until end)
         start = end
     }
