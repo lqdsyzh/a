@@ -681,7 +681,7 @@ val metadata = pendingFileMetaPrefix +
                         if (runningSummary.isNotBlank()) {
                             append("\n此前累计摘要：\n").append(runningSummary)
                         }
-                        append("\n本分块原文开始：\n").append(chunk.content)
+                        append("\n本分块原文开始：\n").append(attachment.substring(chunk.start, chunk.endExclusive))
                         append("\n本分块原文结束。只返回更新后的累计摘要，不要回答用户最终问题。摘要目标不超过 5,000 个字符。")
                     }
 
@@ -967,8 +967,8 @@ val metadata = pendingFileMetaPrefix +
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.0 (Android)")
-                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.0")
+                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.2 (Android)")
+                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.2")
             }
 
             val conversation = if (attachmentChunkPrompt != null) {
