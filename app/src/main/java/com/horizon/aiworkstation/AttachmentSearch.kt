@@ -15,9 +15,9 @@ internal fun searchAttachmentLines(
     require(maxResults in 1..20) { "结果数量必须为 1 到 20" }
     val needle = query.lowercase(java.util.Locale.ROOT)
     val matches = ArrayList<AttachmentLineMatch>()
-    content.lineSequence().forEachIndexed { index, line ->
+    for ((index, line) in content.lineSequence().withIndex()) {
         if (line.lowercase(java.util.Locale.ROOT).contains(needle)) {
-            matches.add(AttachmentLineMatch(index + 1, line.take(500)))
+            matches.add(AttachmentLineMatch(index + 1, line.take(600)))
             if (matches.size >= maxResults) return matches
         }
     }
@@ -34,10 +34,10 @@ internal fun readAttachmentLines(
     require(lineCount in 1..20) { "每次最多读取 20 行" }
     val result = ArrayList<AttachmentLineMatch>()
     val endExclusive = startLine + lineCount
-    content.lineSequence().forEachIndexed { index, line ->
+    for ((index, line) in content.lineSequence().withIndex()) {
         val lineNumber = index + 1
         if (lineNumber >= startLine && lineNumber < endExclusive) {
-            result.add(AttachmentLineMatch(lineNumber, line.take(600)))
+            result.add(AttachmentLineMatch(lineNumber, line.take(500)))
         }
         if (lineNumber >= endExclusive) return result
     }
