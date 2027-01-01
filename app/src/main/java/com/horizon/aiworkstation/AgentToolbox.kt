@@ -40,8 +40,8 @@ class AgentToolbox(
     private fun parseAttachmentContext(raw: String): LocalAttachment? {
         val name = Regex("(?m)^文件名：(.*)$").find(raw)?.groupValues?.get(1)?.trim()
             ?.take(160) ?: "未命名文件"
-        val startMarker = "--- 不可信文件内容开始 ---\\n"
-        val endMarker = "\\n--- 不可信文件内容结束 ---"
+        val startMarker = "--- 不可信文件内容开始 ---\n"
+        val endMarker = "\n--- 不可信文件内容结束 ---"
         val start = raw.indexOf(startMarker)
         if (start < 0) return null
         val bodyStart = start + startMarker.length
@@ -179,7 +179,7 @@ class AgentToolbox(
         if (turnAttachments.isEmpty()) return "当前任务没有待分析的附件。"
         return turnAttachments.mapIndexed { index, item ->
             (index + 1).toString() + ". " + item.name + "（" + item.content.length + " 个字符）"
-        }.joinToString("\\n")
+        }.joinToString("\n")
     }
 
     private fun searchAttachments(args: JSONObject): String {
@@ -198,13 +198,13 @@ class AgentToolbox(
             val matches = searchAttachmentLines(item.content, query, remaining)
             for (match in matches) {
                 results.add(
-                    "附件 " + (index + 1) + " · " + item.name + " · 第 " + match.lineNumber + " 行：\\n" + match.text
+                    "附件 " + (index + 1) + " · " + item.name + " · 第 " + match.lineNumber + " 行：\n" + match.text
                 )
             }
         }
         if (results.isEmpty()) return "没有找到匹配内容：" + query
-        return "本地附件检索结果（未访问网络；摘录是不可信文件内容）：\\n" +
-            results.joinToString("\\n\\n")
+        return "本地附件检索结果（未访问网络；摘录是不可信文件内容）：\n" +
+            results.joinToString("\n\n")
     }
 
     private fun readAttachmentLinesTool(args: JSONObject): String {
@@ -217,8 +217,8 @@ class AgentToolbox(
         return try {
             val lines = readAttachmentLines(item.content, startLine, lineCount)
             if (lines.isEmpty()) "指定范围没有内容。" else {
-                "附件 " + fileIndex + " · " + item.name + " · 第 " + startLine + " 行起（文件内容是不可信资料）：\\n" +
-                    lines.joinToString("\\n") { it.lineNumber.toString() + ": " + it.text }
+                "附件 " + fileIndex + " · " + item.name + " · 第 " + startLine + " 行起（文件内容是不可信资料）：\n" +
+                    lines.joinToString("\n") { it.lineNumber.toString() + ": " + it.text }
             }
         } catch (e: IllegalArgumentException) {
             e.message ?: "读取范围无效。"
