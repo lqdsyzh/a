@@ -2,10 +2,11 @@
 
 Android-first AI workstation, built for use on an Android tablet.
 
-## Current milestone — workspace UI, local file tools and source-line evidence (0.7.7)
+## Current milestone — workspace UI, reliable attachment imports and source-line evidence (0.7.8)
 
 - Native Kotlin Android app, Android 8.0+ (API 26), with responsive chat bubbles and Android 15+ system-bar/IME insets handling.
 - The 0.7.5 workspace uses grouped cloud/Agent status, distinct execution cards, readable chat bubbles, and a dedicated file workspace area; it remains native Android UI without a paid UI dependency.
+- Multi-file imports are read and wrapped one file at a time, avoiding a second in-memory list of all original file strings. The exact unique-token attachment envelope builder and parser are covered by a round-trip test.
 - Primary cloud model: Kilo Gateway `prime-intellect/intellect-4:free`.
 - On model failure, the app reads Kilo's public model catalog and discovers up to four additional models marked free, with zero prompt/completion pricing and text tool-call support. Preferred fallback routes include Kilo Auto Free and other currently listed free tool-capable models. If catalog discovery fails, a small built-in free fallback list is used.
 - Failover handles upstream rate limits, unsupported request parameters, service errors, and network timeouts. The selected model is shown in the status line. The app never falls back to paid models; HTTP 402 is treated as a hard stop.
@@ -22,7 +23,7 @@ Android-first AI workstation, built for use on an Android tablet.
 - Imported file bodies are held only in memory and inserted into requests for the next Agent task; they are not saved to chat history. Local attachment-search excerpts and their search terms are redacted when chat history is persisted; local-only tool metadata is stripped from outbound model request messages (they remain available in memory for the active task). After a successful task the in-memory body is discarded. If a request fails, the attachment remains in memory for retry; restarting the app discards it. A button can clear pending attachments manually. Chat history stores only attachment metadata. On upgrade, legacy file bodies from earlier versions are removed from saved conversation history.
 - The Agent system prompt now requires task decomposition, evidence checks, source cross-checking, completion verification, and honest reporting of blockers. Tool execution has explicit, unit-tested per-round and per-turn budgets, and malformed tool arguments are rejected rather than silently converted to empty objects. Reaching the tool-round limit while the model still requests tools is now a failed/incomplete task, not a successful completion. The tool loop is bounded to twelve rounds per user turn. Pending file-analysis checkpoints and active export sessions are retained across Android configuration changes such as rotation; they remain in memory and are lost after the app process is killed. On a model rate limit during chunk analysis, the last successful free model is retried first on the next chunk, with a short `Retry-After` wait before failover. Requests use a larger output budget and high reasoning effort on the selected model. Tool execution is allow-listed; arbitrary shell commands and arbitrary code execution are not supported.
 - Requests run on a background executor; network and HTTP errors are surfaced in the chat.
-- The 0.7.7 Debug build uses the separate package ID `com.horizon.aiworkstation.agentpreview` and the app label “Horizon AI Agent 0.7.7 Preview”, so it can be installed alongside the older `.debug` build without uninstalling it. Local chat history is not migrated automatically. CI caches the preview debug signing key for repeatable updates on this branch.\n- GitHub Actions builds debug and unsigned release APK artifacts.
+- The 0.7.8 Debug build uses the separate package ID `com.horizon.aiworkstation.agentpreview` and the app label “Horizon AI Agent 0.7.8 Preview”, so it can be installed alongside the older `.debug` build without uninstalling it. Local chat history is not migrated automatically. CI caches the preview debug signing key for repeatable updates on this branch.\n- GitHub Actions builds debug and unsigned release APK artifacts.
 
 ## Cloud model and privacy limitations
 
