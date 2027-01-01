@@ -673,12 +673,17 @@ val metadata = pendingFileMetaPrefix +
             for ((attachmentIndex, attachment) in importedContexts.withIndex()) {
                 val chunks = splitTextIntoChunks(attachment)
                 val progress = attachmentAnalysisProgress.getOrPut(attachment) { AttachmentAnalysisProgress() }
+                mainHandler.post {
+                    if (::status.isInitialized) {
+                        status.text = "正在分析附件 ${attachmentIndex + 1}/${importedContexts.size} · 共 ${chunks.size} 个分块"
+                        addActivity("大文件分析 · 附件 ${attachmentIndex + 1}，共 ${chunks.size} 个连续分块")
+                    }
+                }
                 for (chunkPosition in progress.nextChunkIndex until chunks.size) {
                     val chunk = chunks[chunkPosition]
                     mainHandler.post {
                         if (::status.isInitialized) {
                             status.text = "正在完整分析附件 ${attachmentIndex + 1}/${importedContexts.size} · 分块 ${chunk.index}/${chunk.total}"
-                            addActivity("文件分析 · 附件 ${attachmentIndex + 1}，分块 ${chunk.index}/${chunk.total}")
                         }
                     }
                     val userTask = messages.optJSONObject(currentPromptIndex)?.optString("content").orEmpty()
