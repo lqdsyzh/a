@@ -15,6 +15,13 @@ class ConversationPrivacyTest {
         assertFalse(result.contains("private line"))
     }
 
+    @Test fun identifiesStorageOnlyToolAnnotations() {
+        assertTrue(isLocalToolStorageField("tool", "tool_name"))
+        assertFalse(isLocalToolStorageField("assistant", "tool_name"))
+        assertFalse(isLocalToolStorageField("tool", "tool_call_id"))
+        assertFalse(isLocalToolStorageField("tool", "content"))
+    }
+
     @Test fun preservesNonFileToolResults() {
         assertEquals("2 + 2 = 4", redactToolContentForHistory("calculate", "2 + 2 = 4"))
         assertEquals("https://example.com", redactToolContentForHistory("search_web", "https://example.com"))
