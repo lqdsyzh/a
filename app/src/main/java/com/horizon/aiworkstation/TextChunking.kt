@@ -5,7 +5,9 @@ internal data class TextChunk(
     val index: Int,
     val total: Int,
     val start: Int,
-    val endExclusive: Int
+    val endExclusive: Int,
+    val startLine: Int,
+    val endLine: Int
 )
 
 /**
@@ -41,7 +43,25 @@ internal fun splitTextIntoChunks(text: String, maxChars: Int = 8_000): List<Text
         start = end
     }
 
+    var currentLine = 1
     return ranges.mapIndexed { index, range ->
-        TextChunk(index = index + 1, total = ranges.size, start = range.first, endExclusive = range.last + 1)
+        val startLine = currentLine
+        var endLine = currentLine
+        for (position in range.first..range.last) {
+            if (text[position] == '\\n') {
+                endLine = currentLine
+                currentLine++
+            } else {
+                endLine = currentLine
+            }
+        }
+        TextChunk(
+            index = index + 1,
+            total = ranges.size,
+            start = range.first,
+            endExclusive = range.last + 1,
+            startLine = startLine,
+            endLine = endLine
+        )
     }
 }
