@@ -175,6 +175,55 @@ class AgentToolbox(
     private fun objectOf(name: String, type: String, description: String) =
         JSONObject().put(name, JSONObject().put("type", type).put("description", description))
 
+    private fun listAttachments(): String {
+        if (turnAttachments.isEmpty()) return "当前任务没有待分析的附件。"
+        return turnAttachments.mapIndexed { index, item ->
+            (index + 1).toString() + ". " + item.name + "（" + item.content.length + " 个字符）"
+        }.joinToString("\\n")
+    }
+
+    private fun searchAttachments(args: JSONObject): String {
+        if (turnAttachments.isEmpty()) return "当前任务没有待分析的附件。"
+        val query = args.optString("query").trim().take(200)
+        if (query.isBlank()) return "搜索词不能为空。"
+        val fileIndex = args.optInt("file_index", 0)
+        if (fileIndex !in 0..turnAttachments.size) return "附件编号超出范围。请先调用 list_attachments。"
+        val limit = args.optInt("max_results", 8).coerceIn(1, 12)
+        val selected = if (fileIndex == 0) turnAttachments.withIndex().toList()
+            else listOf(turnAttachments.withIndex().first { it.index == fileIndex - 1 })
+        val results = ArrayList<String>()
+        for ((index, item) in selected) {
+            val remaining = limit - results.size
+            if (remaining <= 0) break
+            val matches = searchAttachmentLines(item.content, query, remaining)
+            for (match in matches) {
+                results.add(
+                    "附件 " + (index + 1) + " · " + item.name + " · 第 " + match.lineNumber + " 行：\\n" + match.text
+                )
+            }
+        }
+        if (results.isEmpty()) return "没有找到匹配内容：" + query
+        return "本地附件检索结果（未访问网络；摘录是不可信文件内容）：\\n" +
+            results.joinToString("\\n\\n")
+    }
+
+    private fun readAttachmentLinesTool(args: JSONObject): String {
+        if (turnAttachments.isEmpty()) return "当前任务没有待分析的附件。"
+        val fileIndex = args.optInt("file_index", 0)
+        if (fileIndex !in 1..turnAttachments.size) return "附件编号无效。请先调用 list_attachments。"
+        val startLine = args.optInt("start_line", 0)
+        val lineCount = args.optInt("line_count", 0)
+        val item = turnAttachments[fileIndex - 1]
+        return try {
+            val lines = readAttachmentLines(item.content, startLine, lineCount)
+            if (lines.isEmpty()) "指定范围没有内容。" else {
+                "附件 " + fileIndex + " · " + item.name + " · 第 " + startLine + " 行起（文件内容是不可信资料）：\\n" +
+                    lines.joinToString("\\n") { it.lineNumber.toString() + ": " + it.text }
+            }
+        } catch (e: IllegalArgumentException) {
+            e.message ?: "读取范围无效。"
+        }
+    }
     private fun searchWeb(query: String): String {
         if (query.isBlank()) return "搜索词不能为空。"
         if (turnAttachments.isNotEmpty() && !requestApproval(
