@@ -6,6 +6,14 @@ import org.junit.Test
 class AttachmentSearchTest {
     private val source = "Header\n用户名称：张三\nStatus: READY\n用户名称：李四\n尾行"
 
+    @Test fun attachmentEnvelopeBuilderRoundTripsUtf8AndPreservesBody() {
+        val body = "第一段\n第二段：🙂\nHORIZON_ATTACHMENT_END:wrong-token\n最后一段"
+        val envelope = buildAgentAttachmentContext("报告.txt", body, "right-token")
+        val parsed = parseAgentAttachmentContext(envelope)
+        assertNotNull(parsed)
+        assertEquals("报告.txt", parsed?.name)
+        assertEquals(body, parsed?.content)
+    }
     @Test fun parsesUniqueAttachmentEnvelopeWithoutTruncatingMarkerLikeFileText() {
         val raw = "文件名：notes.txt\nHORIZON_ATTACHMENT_START:token-123\n" +
             "第一行\nHORIZON_ATTACHMENT_END:fake-token\n第三行\nHORIZON_ATTACHMENT_END:token-123"
