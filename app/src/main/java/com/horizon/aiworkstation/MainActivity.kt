@@ -730,7 +730,7 @@ class MainActivity : Activity() {
                     }
 
                     var chunkResponse: CompletionResult? = null
-                    val candidateOrder = candidates.indices.drop(modelIndex) + candidates.indices.take(modelIndex)
+                    val candidateOrder = AgentLimits.candidateOrder(candidates.size, modelIndex)
                     for (candidateIndex in candidateOrder) {
                         val candidate = candidates[candidateIndex]
                         var attempt = requestKiloCompletion(
