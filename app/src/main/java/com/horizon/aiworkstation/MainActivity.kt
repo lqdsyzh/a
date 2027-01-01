@@ -1007,8 +1007,8 @@ val metadata = pendingFileMetaPrefix +
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.2 (Android)")
-                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.2")
+                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.3 (Android)")
+                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.3")
             }
 
             val conversation = if (attachmentChunkPrompt != null) {
