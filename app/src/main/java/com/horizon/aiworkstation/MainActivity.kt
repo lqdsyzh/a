@@ -91,7 +91,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        (lastCustomNonConfigurationInstance as? RetainedAgentState)?.let { retained ->
+        (lastNonConfigurationInstance as? RetainedAgentState)?.let { retained ->
             pendingImportedContexts.addAll(retained.pendingContexts)
             attachmentAnalysisProgress.putAll(retained.chunkProgress)
             exportFileSessions.putAll(retained.exportSessions)
