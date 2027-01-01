@@ -29,11 +29,25 @@ class AgentToolbox(
     private val appendTextFileChunk: (String, String) -> String,
     private val finishTextFileExport: (String) -> String
 ) {
-    @Volatile private var turnHasAttachment: Boolean = false
+    private data class LocalAttachment(val name: String, val content: String)
+    @Volatile private var turnAttachments: List<LocalAttachment> = emptyList()
 
-    /** Marks whether generated search terms may be based on an imported file. */
-    fun beginTurn(hasAttachment: Boolean) {
-        turnHasAttachment = hasAttachment
+    /** Stores only user-selected attachments for local, read-only Agent tools. */
+    fun beginTurn(attachmentContexts: List<String>) {
+        turnAttachments = attachmentContexts.mapNotNull { parseAttachmentContext(it) }
+    }
+
+    private fun parseAttachmentContext(raw: String): LocalAttachment? {
+        val name = Regex("(?m)^文件名：(.*)$").find(raw)?.groupValues?.get(1)?.trim()
+            ?.take(160) ?: "未命名文件"
+        val startMarker = "--- 不可信文件内容开始 ---\\n"
+        val endMarker = "\\n--- 不可信文件内容结束 ---"
+        val start = raw.indexOf(startMarker)
+        if (start < 0) return null
+        val bodyStart = start + startMarker.length
+        val end = raw.indexOf(endMarker, bodyStart)
+        if (end < 0) return null
+        return LocalAttachment(name, raw.substring(bodyStart, end))
     }
 
     fun definitions(): JSONArray {
