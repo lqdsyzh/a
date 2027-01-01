@@ -48,7 +48,7 @@ internal fun splitTextIntoChunks(text: String, maxChars: Int = 8_000): List<Text
         val startLine = currentLine
         var endLine = currentLine
         for (position in range.first..range.last) {
-            if (text[position] == '\\n') {
+            if (text[position] == '\n') {
                 endLine = currentLine
                 currentLine++
             } else {
