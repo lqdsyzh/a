@@ -849,8 +849,8 @@ val metadata = pendingFileMetaPrefix +
                 val rawArgs = function.optString("arguments", "{}")
                 val result = when {
                     call == null -> "工具调用格式无效，已拒绝执行。"
-                    index >= AgentLimits.MAX_TOOL_CALLS_PER_ROUND -> "本轮工具调用超过每轮 $AgentLimits.MAX_TOOL_CALLS_PER_ROUND 次的安全上限，已拒绝执行。"
-                    totalToolCalls >= AgentLimits.MAX_TOOL_CALLS_PER_TURN -> "本次任务的工具预算已达到 $AgentLimits.MAX_TOOL_CALLS_PER_TURN 次，已拒绝继续调用。请先根据已有结果完成任务或向用户说明限制。"
+                    index >= AgentLimits.MAX_TOOL_CALLS_PER_ROUND -> "本轮工具调用超过每轮 ${AgentLimits.MAX_TOOL_CALLS_PER_ROUND} 次的安全上限，已拒绝执行。"
+                    totalToolCalls >= AgentLimits.MAX_TOOL_CALLS_PER_TURN -> "本次任务的工具预算已达到 ${AgentLimits.MAX_TOOL_CALLS_PER_TURN} 次，已拒绝继续调用。请先根据已有结果完成任务或向用户说明限制。"
                     else -> {
                         totalToolCalls++
                         val args = try {
