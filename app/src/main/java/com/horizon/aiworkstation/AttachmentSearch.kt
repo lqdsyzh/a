@@ -1,5 +1,27 @@
 package com.horizon.aiworkstation
 
+internal data class AgentAttachment(
+    val name: String,
+    val content: String
+)
+
+/** Parse the unique in-memory envelope used for one explicitly selected file. */
+internal fun parseAgentAttachmentContext(raw: String): AgentAttachment? {
+    val name = Regex("(?m)^文件名：(.*)$").find(raw)?.groupValues?.get(1)?.trim()
+        ?.take(160) ?: "未命名文件"
+    val startPrefix = "HORIZON_ATTACHMENT_START:"
+    val start = raw.indexOf(startPrefix)
+    if (start < 0) return null
+    val tokenEnd = raw.indexOf('\n', start)
+    if (tokenEnd < 0) return null
+    val token = raw.substring(start + startPrefix.length, tokenEnd).trim()
+    if (token.isBlank()) return null
+    val endMarker = "\nHORIZON_ATTACHMENT_END:" + token
+    val end = raw.indexOf(endMarker, tokenEnd + 1)
+    if (end < 0) return null
+    return AgentAttachment(name, raw.substring(tokenEnd + 1, end))
+}
+
 internal data class AttachmentLineMatch(
     val lineNumber: Int,
     val text: String
