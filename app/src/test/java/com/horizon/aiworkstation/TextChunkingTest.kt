@@ -29,6 +29,18 @@ class TextChunkingTest {
         assertEquals(source, chunks.joinToString("") { source.substring(it.start, it.endExclusive) })
     }
 
+    @Test fun neverSplitsUtf16SurrogatePairs() {
+        val source = "x".repeat(7_999) + "🙂" + "y".repeat(8_000)
+        val chunks = splitTextIntoChunks(source, 8_000)
+        assertEquals(source, chunks.joinToString("") { source.substring(it.start, it.endExclusive) })
+        chunks.dropLast(1).forEach { chunk ->
+            assertFalse(
+                Character.isHighSurrogate(source[chunk.endExclusive - 1]) &&
+                    Character.isLowSurrogate(source[chunk.endExclusive])
+            )
+        }
+    }
+
     @Test fun handlesEmptyAndSingleChunkInputs() {
         assertTrue(splitTextIntoChunks("").isEmpty())
         val chunks = splitTextIntoChunks("short", 8)
