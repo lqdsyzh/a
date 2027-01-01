@@ -324,6 +324,26 @@ class MainActivity : Activity() {
             val persistedMessages = JSONArray()
             for (index in 0 until messages.length()) {
                 val item = messages.optJSONObject(index)
+                if (item != null && item.optString("role") == "assistant" && item.has("tool_calls")) {
+                    val redactedAssistant = JSONObject(item.toString())
+                    val calls = redactedAssistant.optJSONArray("tool_calls")
+                    if (calls != null) {
+                        for (callIndex in 0 until calls.length()) {
+                            val function = calls.optJSONObject(callIndex)?.optJSONObject("function") ?: continue
+                            if (function.optString("name") == "search_attachments") {
+                                val arguments = try {
+                                    JSONObject(function.optString("arguments", "{}"))
+                                } catch (_: Exception) {
+                                    JSONObject()
+                                }
+                                arguments.put("query", "[本地检索词未保存在历史记录]")
+                                function.put("arguments", arguments.toString())
+                            }
+                        }
+                    }
+                    persistedMessages.put(redactedAssistant)
+                    continue
+                }
                 if (item != null && item.optString("role") == "tool") {
                     val toolName = item.optString("tool_name")
                     if (toolName == "search_attachments" || toolName == "read_attachment_lines") {
