@@ -998,6 +998,7 @@ class MainActivity : Activity() {
                 mainHandler.post { addActivity("执行计划 · $visiblePlan") }
             }
 
+            var toolBudgetBlocked = false
             for (index in 0 until toolCalls.length()) {
                 val call = toolCalls.optJSONObject(index)
                 val callId = call?.optString("id").orEmpty().ifBlank { "tool_call_${round}_$index" }
@@ -1006,8 +1007,14 @@ class MainActivity : Activity() {
                 val rawArgs = function.optString("arguments", "{}")
                 val result = when {
                     call == null -> "工具调用格式无效，已拒绝执行。"
-                    index >= AgentLimits.MAX_TOOL_CALLS_PER_ROUND -> "本轮工具调用超过每轮 ${AgentLimits.MAX_TOOL_CALLS_PER_ROUND} 次的安全上限，已拒绝执行。"
-                    totalToolCalls >= AgentLimits.MAX_TOOL_CALLS_PER_TURN -> "本次任务的工具预算已达到 ${AgentLimits.MAX_TOOL_CALLS_PER_TURN} 次，已拒绝继续调用。请先根据已有结果完成任务或向用户说明限制。"
+                    index >= AgentLimits.MAX_TOOL_CALLS_PER_ROUND -> {
+                        toolBudgetBlocked = true
+                        "本轮工具调用超过每轮 ${AgentLimits.MAX_TOOL_CALLS_PER_ROUND} 次的安全上限，已拒绝执行。"
+                    }
+                    totalToolCalls >= AgentLimits.MAX_TOOL_CALLS_PER_TURN -> {
+                        toolBudgetBlocked = true
+                        "本次任务的工具预算已达到 ${AgentLimits.MAX_TOOL_CALLS_PER_TURN} 次，已拒绝继续调用。请根据已有结果向用户说明任务未完成。"
+                    }
                     else -> {
                         totalToolCalls++
                         val args = try {
@@ -1043,6 +1050,9 @@ class MainActivity : Activity() {
                 )
             }
             saveConversation()
+            if (toolBudgetBlocked) {
+                return Pair(false, "Agent 已达到工具执行预算上限，本轮任务没有全部执行完成。已执行结果和文件会话仍保留；请回复“继续”以便基于现有结果接着处理。应用不会把未执行的工具操作报告为成功。")
+            }
         }
         return Pair(true, "任务已完成。")
     }
