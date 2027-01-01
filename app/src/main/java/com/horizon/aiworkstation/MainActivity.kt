@@ -44,7 +44,7 @@ class MainActivity : Activity() {
     private var modelCatalogFetchedAtMs = 0L
     private val messages = JSONArray()
     private val preferences by lazy { getSharedPreferences("horizon_chat", MODE_PRIVATE) }
-    private val welcomeText = "你好！我是 Horizon AI。默认优先使用 INTELLECT-4 Free；主模型限流或故障时，会从 Kilo 实时目录中自动选择已标记免费、零价格且支持工具调用的候补模型，不会自动切换付费模型。无需填写 API Key。Agent 已开启：我可以搜索网页、读取公开网页、计算，并在你批准后打开网页。你也可以主动选择文本文件进行只读分析，或让 Agent 生成并导出 Markdown、CSV、JSON、HTML 和代码文本。免费模型可能受 IP 和上游提供商限流，部分提供商可能记录提示内容，请勿导入敏感资料。"
+    private val welcomeText = "你好！我是 Horizon AI。默认优先使用 INTELLECT-4 Free；主模型限流或故障时，会从 Kilo 实时目录中自动选择已标记免费、零价格且支持工具调用的候补模型，不会自动切换付费模型。无需填写 API Key。Agent 已开启：我可以搜索网页、读取公开网页、计算，并在你批准后打开网页。你也可以一次选择多个文本文件进行只读分析，让 Agent 分块分析、在原文中本地检索关键词并按行读取；也可以让 Agent 生成并导出 Markdown、CSV、JSON、HTML 和代码文本。免费模型可能受 IP 和上游提供商限流，部分提供商可能记录提示内容，请勿导入敏感资料。"
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var chatColumn: LinearLayout
@@ -1036,8 +1036,8 @@ class MainActivity : Activity() {
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.3 (Android)")
-                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.3")
+                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.4 (Android)")
+                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.4")
             }
 
             val conversation = if (attachmentChunkPrompt != null) {
