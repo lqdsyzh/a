@@ -149,7 +149,7 @@ class MainActivity : Activity() {
         }
         brandRow.addView(text("✦  HORIZON", 13, accent, true))
         brandRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        brandRow.addView(text("AI WORKSPACE  ·  0.7.8", 10, secondaryText, true))
+        brandRow.addView(text("AI WORKSPACE  ·  0.7.9", 10, secondaryText, true))
         root.addView(brandRow)
         root.addView(text("AI 工作站", 29, primaryText, true))
         root.addView(text("让 Agent 规划、执行并核验真实任务", 13, secondaryText))
@@ -746,7 +746,7 @@ class MainActivity : Activity() {
                 connectTimeout = 12000
                 readTimeout = 18000
                 setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.8 (Android)")
+                setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.9 (Android)")
             }
             val code = connection.responseCode
             if (code !in 200..299) throw IllegalStateException("模型目录暂时不可用（HTTP $code）")
@@ -1179,7 +1179,7 @@ class MainActivity : Activity() {
                 setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 setRequestProperty("Accept", "application/json")
                 setRequestProperty("User-Agent", "HorizonAIWorkstation/0.7.5 (Android)")
-                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.8")
+                setRequestProperty("X-KiloCode-Version", "HorizonAIWorkstation/0.7.9")
             }
 
             val conversation = if (attachmentChunkPrompt != null) {
