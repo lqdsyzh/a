@@ -3,6 +3,7 @@ package com.horizon.aiworkstation
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Build
 import android.view.WindowInsets
@@ -138,70 +139,107 @@ class MainActivity : Activity() {
     private fun buildScreen() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(20), dp(18), dp(12))
+            setPadding(dp(18), dp(16), dp(18), dp(12))
             setBackgroundColor(pageBackground)
         }
-        root.addView(text("HORIZON AI WORKSTATION", 12, accent, true))
-        root.addView(text("AI 工作站", 27, primaryText, true))
-        status = text("云端：INTELLECT-4 Free 优先 · 免费模型自动切换", 13, secondaryText)
-        root.addView(status)
 
-        agentButton = Button(this).apply {
-            text = "Agent：已开启"
-            setTextColor(Color.WHITE)
-            setBackgroundColor(Color.rgb(38, 104, 82))
-            setOnClickListener {
-                agentEnabled = !agentEnabled
-                text = if (agentEnabled) "Agent：已开启" else "Agent：已关闭"
-                setBackgroundColor(if (agentEnabled) Color.rgb(38, 104, 82) else Color.rgb(74, 83, 101))
-                status.text = if (agentEnabled) "Agent 工具已启用" else "普通聊天模式（不调用工具）"
-            }
+        val brandRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        brandRow.addView(text("✦  HORIZON", 13, accent, true))
+        brandRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        brandRow.addView(text("AI WORKSPACE  ·  0.7.4", 10, secondaryText, true))
+        root.addView(brandRow)
+        root.addView(text("AI 工作站", 29, primaryText, true))
+        root.addView(text("让 Agent 规划、执行并核验真实任务", 13, secondaryText))
+
+        val statusPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = roundedSurface(Color.rgb(20, 31, 48), 16)
+        }
+        statusPanel.addView(text("●  CLOUD MODEL / AGENT STATUS", 10, accent, true))
+        status = text("INTELLECT-4 Free 优先 · 自动选择免费候补模型", 13, primaryText)
+        status.maxLines = 2
+        statusPanel.addView(status)
+        root.addView(statusPanel, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(12) })
+
         val actionRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        actionRow.addView(agentButton, LinearLayout.LayoutParams(0, dp(44), 1f))
+        agentButton = Button(this).apply {
+            text = "Agent  ·  已开启"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            background = roundedSurface(Color.rgb(35, 112, 91), 14)
+            setOnClickListener {
+                agentEnabled = !agentEnabled
+                text = if (agentEnabled) "Agent  ·  已开启" else "普通聊天模式"
+                background = roundedSurface(
+                    if (agentEnabled) Color.rgb(35, 112, 91) else Color.rgb(67, 80, 101),
+                    14
+                )
+                status.text = if (agentEnabled) "Agent 工具已启用" else "普通聊天模式（不调用工具）"
+            }
+        }
+        actionRow.addView(agentButton, LinearLayout.LayoutParams(0, dp(46), 1f))
         clearButton = Button(this).apply {
             text = "清空记录"
+            textSize = 12f
             setTextColor(primaryText)
-            setBackgroundColor(Color.rgb(74, 83, 101))
+            background = roundedSurface(Color.rgb(40, 51, 69), 14)
             setOnClickListener { confirmClearConversation() }
         }
         actionRow.addView(clearButton, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)
+            ViewGroup.LayoutParams.WRAP_CONTENT, dp(46)
         ).apply { leftMargin = dp(8) })
         root.addView(actionRow, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(44)
-        ).apply { topMargin = dp(8) })
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(46)
+        ).apply { topMargin = dp(10) })
 
-        fileButton = Button(this).apply {
-            text = "导入多个文件（只读）"
-            setTextColor(primaryText)
-            setBackgroundColor(Color.rgb(54, 75, 105))
-            setOnClickListener { confirmImportTextFile() }
+        val filesCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            background = roundedSurface(Color.rgb(20, 29, 43), 16)
         }
-        clearFilesButton = Button(this).apply {
-            text = "清除待发送附件"
-            setTextColor(primaryText)
-            setBackgroundColor(Color.rgb(74, 83, 101))
-            isEnabled = false
-            setOnClickListener { confirmClearPendingFiles() }
-        }
+        filesCard.addView(text("WORKSPACE FILES", 10, secondaryText, true))
         val fileActionsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+        }
+        fileButton = Button(this).apply {
+            text = "＋  导入多个文件"
+            textSize = 12f
+            setTextColor(primaryText)
+            background = roundedSurface(Color.rgb(47, 76, 112), 12)
+            setOnClickListener { confirmImportTextFile() }
+        }
+        clearFilesButton = Button(this).apply {
+            text = "清除附件"
+            textSize = 12f
+            setTextColor(secondaryText)
+            background = roundedSurface(Color.rgb(40, 51, 69), 12)
+            isEnabled = false
+            setOnClickListener { confirmClearPendingFiles() }
         }
         fileActionsRow.addView(fileButton, LinearLayout.LayoutParams(0, dp(42), 1f))
         fileActionsRow.addView(clearFilesButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply {
             leftMargin = dp(8)
         })
-        root.addView(fileActionsRow, LinearLayout.LayoutParams(
+        filesCard.addView(fileActionsRow, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(42)
-        ).apply { topMargin = dp(6) })
+        ).apply { topMargin = dp(5) })
+        root.addView(filesCard, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(9) })
 
         chatScroll = ScrollView(this).apply {
             isFillViewport = true
+            clipToPadding = false
             setPadding(0, dp(12), 0, dp(12))
         }
         chatColumn = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -213,30 +251,35 @@ class MainActivity : Activity() {
         val composer = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(7), dp(7), dp(7))
+            background = roundedSurface(Color.rgb(23, 34, 51), 18)
         }
         input = EditText(this).apply {
-            hint = "问问题，或让 Agent 帮你查资料…"
+            hint = "描述目标，或让 Agent 处理文件…"
             textSize = 15f
             setTextColor(primaryText)
             setHintTextColor(secondaryText)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(panelBackground)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            background = roundedSurface(Color.rgb(29, 42, 61), 13)
             minLines = 1
             maxLines = 4
         }
         composer.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         sendButton = Button(this).apply {
-            text = "发送"
+            text = "发送  ↑"
+            textSize = 13f
             setTextColor(Color.WHITE)
-            setBackgroundColor(accent)
+            background = roundedSurface(accent, 13)
             setOnClickListener { sendMessage() }
         }
         composer.addView(sendButton, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, dp(48)
-        ).apply { leftMargin = dp(8) })
-        root.addView(composer)
+        ).apply { leftMargin = dp(7) })
+        root.addView(composer, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { topMargin = dp(6) })
 
-        root.addView(text("文件正文只在内存中临时保留，用于下一轮 Agent 任务；聊天文字记录未加密。不要导入密码、验证码、证件或隐私资料。", 11, secondaryText))
+        root.addView(text("附件正文仅在内存中临时保留；聊天记录未加密。请勿导入密码、验证码、证件或支付信息。", 10, secondaryText))
         setContentView(root)
         window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -255,6 +298,11 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun roundedSurface(color: Int, radiusDp: Int): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
     private fun systemMessage(): JSONObject = JSONObject()
         .put("role", "system")
         .put(
