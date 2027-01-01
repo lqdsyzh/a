@@ -29,6 +29,20 @@ class TextChunkingTest {
         assertEquals(source, chunks.joinToString("") { source.substring(it.start, it.endExclusive) })
     }
 
+    @Test fun tracksOriginalLineRangesForEveryChunk() {
+        val source = "line1\\nline2\\nline3\\nline4\\n"
+        val chunks = splitTextIntoChunks(source, 7)
+        assertTrue(chunks.size > 1)
+        assertEquals(listOf(1, 2, 3, 4), chunks.map { it.startLine })
+        assertEquals(listOf(1, 2, 3, 4), chunks.map { it.endLine })
+    }
+
+    @Test fun longLinesCanSpanChunksWithoutChangingTheirSourceLineNumber() {
+        val source = "abcdefghij\\nX\\n"
+        val chunks = splitTextIntoChunks(source, 4)
+        assertEquals(listOf(1, 1, 1, 2), chunks.map { it.startLine })
+        assertEquals(listOf(1, 1, 1, 2), chunks.map { it.endLine })
+    }
     @Test fun neverSplitsUtf16SurrogatePairs() {
         val source = "x".repeat(7_999) + "🙂" + "y".repeat(8_000)
         val chunks = splitTextIntoChunks(source, 8_000)
