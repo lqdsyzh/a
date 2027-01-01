@@ -656,9 +656,7 @@ val metadata = pendingFileMetaPrefix +
         importedContexts: List<String>,
         currentPromptIndex: Int
     ): Pair<Boolean, String> {
-        val maxToolRounds = if (agentEnabled) 12 else 0
-        val maxToolCallsPerRound = 4
-        val maxToolCallsPerTurn = 12
+        val maxToolRounds = if (agentEnabled) AgentLimits.MAX_TOOL_ROUNDS else 0
         var totalToolCalls = 0
         val candidates = listOf(ModelCandidate(primaryModelId, true, true)) +
             discoverFreeToolModels().filter { it.id != primaryModelId }
@@ -833,7 +831,7 @@ val metadata = pendingFileMetaPrefix +
                 val content = if (assistantMessage.isNull("content")) "" else assistantMessage.optString("content", "")
                 return Pair(true, content.ifBlank { "当前模型尝试调用工具，但 Agent 模式已关闭。" })
             }
-            if (round == maxToolRounds) return Pair(false, "Agent 工具执行轮次已达到本轮上限，任务尚未完成。请回复“继续”，我会在保留附件和分块分析进度的情况下继续处理；未完成的文件导出也不会被报告为成功。")
+            if (AgentLimits.requiresAnotherTurn(round, true)) return Pair(false, "Agent 工具执行轮次已达到本轮上限，任务尚未完成。请回复“继续”，我会在保留附件和分块分析进度的情况下继续处理；未完成的文件导出也不会被报告为成功。")
             messages.put(JSONObject()
                 .put("role", "assistant")
                 .put("content", if (assistantMessage.isNull("content")) JSONObject.NULL else assistantMessage.opt("content"))
@@ -851,8 +849,8 @@ val metadata = pendingFileMetaPrefix +
                 val rawArgs = function.optString("arguments", "{}")
                 val result = when {
                     call == null -> "工具调用格式无效，已拒绝执行。"
-                    index >= maxToolCallsPerRound -> "本轮工具调用超过每轮 $maxToolCallsPerRound 次的安全上限，已拒绝执行。"
-                    totalToolCalls >= maxToolCallsPerTurn -> "本次任务的工具预算已达到 $maxToolCallsPerTurn 次，已拒绝继续调用。请先根据已有结果完成任务或向用户说明限制。"
+                    index >= AgentLimits.MAX_TOOL_CALLS_PER_ROUND -> "本轮工具调用超过每轮 $AgentLimits.MAX_TOOL_CALLS_PER_ROUND 次的安全上限，已拒绝执行。"
+                    totalToolCalls >= AgentLimits.MAX_TOOL_CALLS_PER_TURN -> "本次任务的工具预算已达到 $AgentLimits.MAX_TOOL_CALLS_PER_TURN 次，已拒绝继续调用。请先根据已有结果完成任务或向用户说明限制。"
                     else -> {
                         totalToolCalls++
                         val args = try {
@@ -864,7 +862,7 @@ val metadata = pendingFileMetaPrefix +
                             "工具参数不是有效 JSON，已拒绝执行。"
                         } else {
                             mainHandler.post {
-                                status.text = "Agent 正在执行：$name（第 $totalToolCalls/$maxToolCallsPerTurn 次）"
+                                status.text = "Agent 正在执行：$name（第 $totalToolCalls/${AgentLimits.MAX_TOOL_CALLS_PER_TURN} 次）"
                                 addActivity("正在执行工具 · $name")
                             }
                             try {
