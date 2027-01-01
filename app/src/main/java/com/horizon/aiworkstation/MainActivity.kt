@@ -66,6 +66,11 @@ class MainActivity : Activity() {
         @Volatile var result: String = "文件尚未保存。"
     )
     private data class ExportSession(val uri: Uri, val fileName: String)
+    private data class RetainedAgentState(
+        val pendingContexts: List<String>,
+        val chunkProgress: Map<String, AttachmentAnalysisProgress>,
+        val exportSessions: Map<String, ExportSession>
+    )
     @Volatile private var pendingExport: PendingExport? = null
     private val exportFileSessions = ConcurrentHashMap<String, ExportSession>()
     private val pendingImportedContexts = mutableListOf<String>()
@@ -86,6 +91,11 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        (lastCustomNonConfigurationInstance as? RetainedAgentState)?.let { retained ->
+            pendingImportedContexts.addAll(retained.pendingContexts)
+            attachmentAnalysisProgress.putAll(retained.chunkProgress)
+            exportFileSessions.putAll(retained.exportSessions)
+        }
         agentTools = AgentToolbox(
             context = this,
             onProgress = { label -> mainHandler.post { if (::status.isInitialized) status.text = label } },
@@ -111,6 +121,18 @@ class MainActivity : Activity() {
             renderSavedMessages()
             status.text = "已恢复本地聊天记录 · 免费模型自动切换已就绪"
         }
+        if (pendingImportedContexts.isNotEmpty()) {
+            status.text = "已恢复待发送附件与分块进度 · " + pendingImportedContexts.size + " 个文件"
+            updatePendingFileButton()
+        }
+    }
+
+    override fun onRetainNonConfigurationInstance(): Any? {
+        return RetainedAgentState(
+            pendingContexts = pendingImportedContexts.toList(),
+            chunkProgress = attachmentAnalysisProgress.toMap(),
+            exportSessions = exportFileSessions.toMap()
+        )
     }
 
     private fun buildScreen() {
