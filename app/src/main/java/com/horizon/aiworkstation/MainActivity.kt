@@ -1381,17 +1381,17 @@ class MainActivity : Activity() {
     private fun addActivity(content: String) {
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            setBackgroundColor(Color.rgb(20, 29, 43))
+            setPadding(dp(13), dp(10), dp(13), dp(10))
+            background = roundedSurface(Color.rgb(20, 31, 48), 14)
         }
-        card.addView(text("AGENT ACTIVITY", 10, accent, true))
+        card.addView(text("AGENT  /  EXECUTION", 10, accent, true))
         card.addView(text(content, 12, secondaryText))
         chatColumn.addView(card, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
             bottomMargin = dp(8)
-            leftMargin = dp(5)
-            rightMargin = dp(5)
+            leftMargin = dp(2)
+            rightMargin = dp(2)
         })
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -1400,18 +1400,29 @@ class MainActivity : Activity() {
         val isUser = role == "user"
         val bubble = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(13), dp(10), dp(13), dp(10))
-            setBackgroundColor(if (isUser) Color.rgb(34, 65, 105) else panelBackground)
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            background = roundedSurface(
+                if (isUser) Color.rgb(35, 67, 108) else Color.rgb(25, 36, 53),
+                16
+            )
         }
-        bubble.addView(text(if (isUser) "你" else "Horizon AI", 12, if (isUser) Color.rgb(190, 218, 255) else accent, true))
-        bubble.addView(text(content, 15, primaryText))
+        bubble.addView(text(
+            if (isUser) "YOU" else "HORIZON AI",
+            10,
+            if (isUser) Color.rgb(190, 218, 255) else accent,
+            true
+        ))
+        bubble.addView(text(content, 15, primaryText).apply {
+            setTextIsSelectable(true)
+            setLineSpacing(dp(2).toFloat(), 1.04f)
+        })
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = if (isUser) Gravity.END else Gravity.START
             addView(bubble, LinearLayout.LayoutParams(
                 0,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                0.86f
+                if (isUser) 0.88f else 0.94f
             ))
         }
         chatColumn.addView(row, LinearLayout.LayoutParams(
@@ -1419,7 +1430,6 @@ class MainActivity : Activity() {
         ).apply { bottomMargin = dp(10) })
         chatScroll.post { chatScroll.fullScroll(View.FOCUS_DOWN) }
     }
-
     private fun setBusy(busy: Boolean, label: String) {
         sendButton.isEnabled = !busy
         sendButton.text = if (busy) "处理中…" else "发送"
