@@ -7,3 +7,7 @@ internal fun redactToolContentForHistory(toolName: String, content: String): Str
     } else {
         content
     }
+
+/** Internal storage annotations must never be sent as OpenAI tool-message fields. */
+internal fun isLocalToolStorageField(role: String, fieldName: String): Boolean =
+    role == "tool" && fieldName == "tool_name"
