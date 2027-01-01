@@ -319,6 +319,31 @@ class MainActivity : Activity() {
             "文件正文只在内存中临时保存；应用重启后已清除。旧版本保存在本地历史中的文件正文也已在升级时清理。需要再次分析时，请重新导入文件。"
     }
 
+    private fun redactLocalAttachmentToolResultsInMemory() {
+        for (index in 0 until messages.length()) {
+            val item = messages.optJSONObject(index) ?: continue
+            if (item.optString("role") == "tool") {
+                val toolName = item.optString("tool_name")
+                if (toolName == "search_attachments" || toolName == "read_attachment_lines") {
+                    item.put("content", redactToolContentForHistory(toolName, item.optString("content", "")))
+                }
+            } else if (item.optString("role") == "assistant") {
+                val calls = item.optJSONArray("tool_calls") ?: continue
+                for (callIndex in 0 until calls.length()) {
+                    val function = calls.optJSONObject(callIndex)?.optJSONObject("function") ?: continue
+                    if (function.optString("name") == "search_attachments") {
+                        val arguments = try {
+                            JSONObject(function.optString("arguments", "{}"))
+                        } catch (_: Exception) {
+                            JSONObject()
+                        }
+                        arguments.put("query", "[本地检索词已清除]")
+                        function.put("arguments", arguments.toString())
+                    }
+                }
+            }
+        }
+    }
     private fun saveConversation() {
         try {
             val persistedMessages = JSONArray()
@@ -618,6 +643,7 @@ class MainActivity : Activity() {
             mainHandler.post {
                 if (result.first) {
                     importedContextsForTurn.forEach { attachmentAnalysisProgress.remove(it) }
+                    redactLocalAttachmentToolResultsInMemory()
                     agentTools.beginTurn(emptyList())
                     markPendingAttachmentsSent()
                     messages.put(JSONObject().put("role", "assistant").put("content", result.second))
