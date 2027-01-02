@@ -66,7 +66,18 @@ class MainActivity : Activity() {
         val createSession: Boolean = false,
         @Volatile var result: String = "文件尚未保存。"
     )
-    private data class ExportSession(val uri: Uri, val fileName: String)
+    private class ExportSession(val uri: Uri, val fileName: String) {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        var expectedBytes: Long = 0
+        @Synchronized fun recordSuccessfulWrite(bytes: ByteArray) {
+            digest.update(bytes)
+            expectedBytes += bytes.size
+        }
+        @Synchronized fun expectedDigestHex(): String =
+            digest.clone().let { copy ->
+                (copy as java.security.MessageDigest).digest().joinToString("") { "%02x".format(it) }
+            }
+    }
     private data class RetainedAgentState(
         val pendingContexts: List<String>,
         val chunkProgress: Map<String, AttachmentAnalysisProgress>,
@@ -1353,17 +1364,33 @@ class MainActivity : Activity() {
         return try {
             val output = contentResolver.openOutputStream(session.uri, "wa")
                 ?: throw IllegalStateException("系统未能打开文件的追加写入流。")
-            writeAgentExportContent(content, output)
-            "已成功向 ${session.fileName} 追加 ${content.length} 个字符。可以继续追加下一段，或在全部写完后调用 finish_text_file。"
+            output.use { stream ->
+                writeAgentExportContent(content, stream)
+            }
+            session.recordSuccessfulWrite(content.toByteArray(Charsets.UTF_8))
+            "已成功向 ${session.fileName} 追加 ${content.length} 个字符（${content.toByteArray(Charsets.UTF_8).size} 字节）。可以继续追加下一段，或在全部写完后调用 finish_text_file。"
         } catch (e: Exception) {
             "文件追加失败：${e.localizedMessage ?: e.javaClass.simpleName}。本段未报告写入成功；文件会话仍保留，可重试。"
         }
     }
 
     private fun finishTextFileExport(sessionId: String): String {
-        val session = exportFileSessions.remove(sessionId)
+        val session = exportFileSessions[sessionId]
             ?: return "文件会话不存在或已结束。"
-        return "文件导出会话已结束：${session.fileName}。已确认写入的内容保存在你选择的位置。"
+        return try {
+            val expectedDigest = session.expectedDigestHex()
+            val verification = contentResolver.openInputStream(session.uri)
+                ?: throw IllegalStateException("系统无法重新读取保存文件，无法验证最终内容。")
+            val actual = verification.use { verifyUtf8FileStream(it, session.expectedBytes) }
+            if (!actual.matches || actual.sha256 != expectedDigest) {
+                "文件回读校验失败：期望 ${session.expectedBytes} 字节，实际 ${actual.byteCount} 字节。文件会话仍保留，未报告导出成功。"
+            } else {
+                exportFileSessions.remove(sessionId, session)
+                "文件导出已完成并通过回读校验：${session.fileName}，${actual.byteCount} 字节，SHA-256 ${actual.sha256}。"
+            }
+        } catch (e: Exception) {
+            "文件最终校验失败：${e.localizedMessage ?: e.javaClass.simpleName}。文件会话仍保留，未报告导出成功。"
+        }
     }
 
     private fun completeExportRequest(resultCode: Int, data: Intent?) {
@@ -1383,8 +1410,9 @@ class MainActivity : Activity() {
                     output.use { it.flush() }
                     val sessionId = request.sessionId
                         ?: throw IllegalStateException("文件会话 ID 丢失。")
-                    exportFileSessions[sessionId] = ExportSession(uri, request.fileName)
-                    request.result = "已创建文件：${request.fileName}。分段写入会话 ID：${sessionId}。请用 append_text_file_chunk 按顺序追加全部内容，并在完成后调用 finish_text_file。"
+                    val session = ExportSession(uri, request.fileName)
+                    exportFileSessions[sessionId] = session
+                    request.result = "已创建文件：${request.fileName}。分段写入会话 ID：${sessionId}。请用 append_text_file_chunk 按顺序追加全部内容，并在完成后调用 finish_text_file；结束时应用会重新读取文件并校验字节数与 SHA-256。"
                 } else {
                     val output = contentResolver.openOutputStream(uri, "wt")
                         ?: throw IllegalStateException("系统未能打开所选文件的写入流。")
