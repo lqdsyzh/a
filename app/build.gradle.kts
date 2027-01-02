@@ -9,8 +9,8 @@ android {
         applicationId = "com.horizon.aiworkstation"
         minSdk = 26
         targetSdk = 35
-        versionCode = 21
-        versionName = "0.7.9"
+        versionCode = 22
+        versionName = "0.8.0"
     }
     buildTypes {
         debug { applicationIdSuffix = ".agentpreview"; versionNameSuffix = "-agent-preview" }
