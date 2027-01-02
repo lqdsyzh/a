@@ -74,9 +74,7 @@ class MainActivity : Activity() {
             expectedBytes += bytes.size
         }
         @Synchronized fun expectedDigestHex(): String =
-            digest.clone().let { copy ->
-                (copy as java.security.MessageDigest).digest().joinToString("") { "%02x".format(it) }
-            }
+            digest.digest().joinToString("") { "%02x".format(it) }
     }
     private data class RetainedAgentState(
         val pendingContexts: List<String>,
@@ -1378,14 +1376,14 @@ class MainActivity : Activity() {
         val session = exportFileSessions[sessionId]
             ?: return "文件会话不存在或已结束。"
         return try {
-            val expectedDigest = session.expectedDigestHex()
             val verification = contentResolver.openInputStream(session.uri)
                 ?: throw IllegalStateException("系统无法重新读取保存文件，无法验证最终内容。")
-            val actual = verification.use { verifyUtf8FileStream(it, session.expectedBytes) }
-            if (!actual.matches || actual.sha256 != expectedDigest) {
-                "文件回读校验失败：期望 ${session.expectedBytes} 字节，实际 ${actual.byteCount} 字节。文件会话仍保留，未报告导出成功。"
+            val actual = verification.use { digestExportStream(it) }
+            val expectedDigest = session.expectedDigestHex()
+            exportFileSessions.remove(sessionId, session)
+            if (!isVerifiedExport(session.expectedBytes, expectedDigest, actual)) {
+                "文件回读校验失败：期望 ${session.expectedBytes} 字节，实际 ${actual.byteCount} 字节。SHA-256 不匹配或文件不完整；请重新导出，应用没有报告成功。"
             } else {
-                exportFileSessions.remove(sessionId, session)
                 "文件导出已完成并通过回读校验：${session.fileName}，${actual.byteCount} 字节，SHA-256 ${actual.sha256}。"
             }
         } catch (e: Exception) {
