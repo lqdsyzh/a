@@ -115,7 +115,7 @@ class AgentToolbox(
         ))
         tools.put(tool(
             "finish_text_file",
-            "Finish an active text-file export session after all content chunks have been written. This releases the in-memory session; it does not delete the saved file.",
+            "Finish an active text-file export session after all content chunks have been written. The app reopens the saved document and verifies its byte count and SHA-256 against successfully appended chunks before reporting success. This releases the in-memory session; it does not delete the saved file.",
             objectOf("session_id", "string", "Session ID returned by begin_text_file."),
             arrayOf("session_id")
         ))
